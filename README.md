@@ -7,8 +7,8 @@ the chart by CIELAB color difference.
 Everything runs in the browser. Photos and results are saved in the browser's own storage
 (IndexedDB) and are never uploaded anywhere. To share with the group, export a JSON file.
 
-**Status:** step 1 of 6 (chart calibration) is built. Next: upload and labeling, pad detection,
-color matching, results and export, then deployment to GitHub Pages.
+**Status:** steps 1 and 2 of 6 are built: chart calibration, and strip upload and labeling. Next:
+pad detection, color matching, results and export, then deployment to GitHub Pages.
 
 ## Calibrating the chart
 
@@ -27,6 +27,23 @@ color matching, results and export, then deployment to GitHub Pages.
 
 Keys: `[` `]` block size (`{` `}` ×5), arrows choose a block, `N`/`P` next/previous, Backspace
 clears the selected block, `E` sets edges, `F` fits the photo.
+
+## Adding and labeling strip photos
+
+1. **Strips** tab → drop a batch of strip photos. Photos already added are skipped (matched by file
+   contents, not name), and the new ones come in selected, ready to label.
+2. Each photo's **test day** comes from when it was taken (the photo's EXIF capture time). Photos
+   without one, like screenshots or some re-saved copies, fall back to the file's date and say so.
+3. Select photos and set their labels together on the right: **fountain**, **sample** (first-draw
+   or flush), **test day** and **strip number**. Click a photo to select it, Shift-click to select a
+   range, ⌘/Ctrl-click (or its checkbox) to add or remove one, ⌘/Ctrl-A for all, Escape for none.
+4. **Number them by time taken** numbers the selected strips 1, 2, 3… in the order they were
+   taken, separately for each fountain, sample and day, after any numbers already used there.
+   Two photos with the same fountain, sample, day and number get a red "same #" badge.
+5. The **Fountains** list (F1–F6 to start) holds each fountain's building, so the building fills in
+   on every photo of that fountain. Renaming a code relabels its photos; deleting one clears it.
+6. **By fountain** groups the photos by fountain and sample, optionally split by day. Photos still
+   missing a fountain, sample or day are listed first under "Needs labels".
 
 ## How the color is measured
 

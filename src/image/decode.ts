@@ -125,9 +125,14 @@ export async function makeThumbnail(image: LoadedImage, maxSide = 320): Promise<
   if (!ctx) throw new Error('This browser has no canvas.')
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(image.img, 0, 0, w, h)
-  return new Promise((resolve, reject) =>
-    c.toBlob((b) => (b ? resolve(b) : reject(new Error("couldn't make a thumbnail"))), 'image/jpeg', 0.85),
-  )
+  // toDataURL rather than toBlob: browsers hold toBlob's callback to about once a second while
+  // the tab is in the background, which made a batch upload crawl if you switched tabs.
+  const url = c.toDataURL('image/jpeg', 0.85)
+  if (!url.startsWith('data:image/jpeg')) throw new Error("couldn't make a thumbnail")
+  const bin = atob(url.slice(url.indexOf(',') + 1))
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type: 'image/jpeg' })
 }
 
 export async function sha256Hex(buf: ArrayBuffer): Promise<string> {

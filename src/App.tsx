@@ -1,11 +1,12 @@
 import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router'
 import { CalibratePage } from './ui/pages/CalibratePage'
+import { StripsPage } from './ui/pages/StripsPage'
 
 function Header() {
   const tab = ({ isActive }: { isActive: boolean }) => (isActive ? 'active' : '')
   return (
     <header className="app-header">
-      <NavLink to="/calibrate" className="brand">
+      <NavLink to="/strips" className="brand">
         <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true">
           <path d="M32 3C21 18 11 30 11 41a21 21 0 0 0 42 0C53 30 43 18 32 3z" fill="currentColor" />
           <rect x="27" y="22" width="10" height="34" rx="2" fill="var(--card)" />
@@ -13,6 +14,9 @@ function Header() {
         Proper Water
       </NavLink>
       <nav aria-label="Pages">
+        <NavLink to="/strips" className={tab}>
+          Strips
+        </NavLink>
         <NavLink to="/calibrate" className={tab}>
           Calibrate
         </NavLink>
@@ -27,13 +31,14 @@ export default function App() {
       <Header />
       <main>
         <Routes>
+          <Route path="/strips" element={<StripsPage />} />
           <Route path="/calibrate" element={<CalibratePage />} />
-          <Route path="*" element={<Navigate to="/calibrate" replace />} />
+          <Route path="*" element={<Navigate to="/strips" replace />} />
         </Routes>
       </main>
       <footer className="app-footer">
-        Everything runs in this browser. Photos and the calibration are saved here (IndexedDB) and never uploaded; export a JSON
-        file to share with your group.
+        Everything runs in this browser. Photos, labels and the calibration are saved here (IndexedDB) and never uploaded;
+        export a JSON file to share with your group.
         <div className="muted">Version {__APP_VERSION__}</div>
       </footer>
     </HashRouter>

@@ -3,7 +3,10 @@
 import { emptyCalibration, reconcile } from '../calibration/calibration'
 import type { Calibration } from '../calibration/types'
 import { detectSourceSpace, isHeic, isImageFile, loadImage, makeThumbnail, releaseImage, sha256Hex } from '../image/decode'
-import { CURRENT_CALIBRATION, ProperWaterDB, type PhotoKind, type PhotoRow } from './db'
+import { readExifTime } from '../strips/exif'
+import { DEFAULT_FOUNTAINS, emptyLabels, fountainCodeError, type Fountain, type LabelPatch, type StripLabels } from '../strips/labels'
+import { dayOf, takenAtFor } from '../strips/time'
+import { CURRENT_CALIBRATION, FOUNTAINS_KEY, ProperWaterDB, type PhotoKind, type PhotoRow } from './db'
 
 export const db = new ProperWaterDB()
 
@@ -18,27 +21,38 @@ export async function requestPersistence(): Promise<boolean | null> {
 
 export interface AddResult {
   added: PhotoRow[]
-  duplicates: string[]
+  /** Files already in the app, and which page they were added on. */
+  duplicates: { name: string; kind: PhotoKind }[]
   failed: { name: string; reason: string }[]
 }
 
 /** Starting block height for a new bottle photo: in the first bottle photo a block is ~1/54 of the frame height. */
 const BLOCK_FRACTION_OF_HEIGHT = 1 / 54
-/** The ICC profile sits near the start of the file. */
-const PROFILE_SEARCH_BYTES = 1 << 18
+/** The ICC profile and JPEG EXIF sit near the start of the file. */
+const HEADER_BYTES = 1 << 19
 
-export async function addPhotos(files: File[], kind: PhotoKind): Promise<AddResult> {
+/**
+ * Add photo files: skip ones already added (same SHA-256), decode each once to check it opens
+ * and make a thumbnail, read the color space and capture time, and give strip photos a labels
+ * row whose test day is the day they were taken.
+ */
+export async function addPhotos(
+  files: File[],
+  kind: PhotoKind,
+  onProgress?: (done: number, total: number) => void,
+): Promise<AddResult> {
   const res: AddResult = { added: [], duplicates: [], failed: [] }
-  for (const file of files) {
-    if (!isImageFile(file)) {
-      res.failed.push({ name: file.name, reason: 'not an image' })
-      continue
-    }
+  for (const [i, file] of files.entries()) {
     try {
+      if (!isImageFile(file)) {
+        res.failed.push({ name: file.name, reason: 'not an image' })
+        continue
+      }
       const buf = await file.arrayBuffer()
       const id = await sha256Hex(buf)
-      if (await db.photos.get(id)) {
-        res.duplicates.push(file.name)
+      const existing = await db.photos.get(id)
+      if (existing) {
+        res.duplicates.push({ name: file.name, kind: existing.kind })
         continue
       }
       const blob = new Blob([buf], { type: file.type || 'image/jpeg' })
@@ -49,6 +63,10 @@ export async function addPhotos(files: File[], kind: PhotoKind): Promise<AddResu
         throw new Error(isHeic(file) ? "this browser can't open HEIC photos; Safari can, or export them as JPEG" : "this browser couldn't open it")
       }
       try {
+        const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, HEADER_BYTES))
+        // JPEG metadata always comes before the image data; HEIC can keep it further in.
+        const exif = readExifTime(head) ?? (isHeic(file) ? readExifTime(new Uint8Array(buf)) : null)
+        const taken = takenAtFor(exif, file.lastModified)
         const row: PhotoRow = {
           id,
           kind,
@@ -59,19 +77,25 @@ export async function addPhotos(files: File[], kind: PhotoKind): Promise<AddResu
           addedAt: new Date().toISOString(),
           width: image.width,
           height: image.height,
-          sourceSpace: detectSourceSpace(new Uint8Array(buf, 0, Math.min(buf.byteLength, PROFILE_SEARCH_BYTES))),
+          sourceSpace: detectSourceSpace(head),
           blob,
           thumb: await makeThumbnail(image),
           edges: null,
           blockSize: kind === 'bottle' ? Math.max(8, Math.round(image.height * BLOCK_FRACTION_OF_HEIGHT)) : null,
+          taken,
         }
-        await db.photos.put(row)
+        await db.transaction('rw', db.photos, db.labels, async () => {
+          await db.photos.put(row)
+          if (kind === 'strip') await db.labels.put(emptyLabels(id, dayOf(taken.local)))
+        })
         res.added.push(row)
       } finally {
         releaseImage(image)
       }
     } catch (e) {
       res.failed.push({ name: file.name, reason: e instanceof Error ? e.message : String(e) })
+    } finally {
+      onProgress?.(i + 1, files.length)
     }
   }
   return res
@@ -81,9 +105,19 @@ export async function updatePhoto(id: string, patch: Partial<Omit<PhotoRow, 'id'
   await db.photos.update(id, patch)
 }
 
-export async function removePhoto(id: string): Promise<void> {
-  await db.photos.delete(id)
+/** Remove photos and their labels. */
+export async function removePhotos(ids: readonly string[]): Promise<void> {
+  await db.transaction('rw', db.photos, db.labels, async () => {
+    await db.photos.bulkDelete([...ids])
+    await db.labels.bulkDelete([...ids])
+  })
 }
+
+export async function removePhoto(id: string): Promise<void> {
+  await removePhotos([id])
+}
+
+// ---- Calibration ----
 
 export async function readCalibration(): Promise<Calibration> {
   const rec = await db.calibrations.get(CURRENT_CALIBRATION)
@@ -105,4 +139,92 @@ export async function replaceCalibration(cal: Calibration): Promise<void> {
 
 export async function clearCalibration(): Promise<void> {
   await db.calibrations.delete(CURRENT_CALIBRATION)
+}
+
+// ---- Strip labels ----
+
+/** Labels for these photos, with blank labels for any that have none yet. */
+async function labelsFor(ids: readonly string[]): Promise<StripLabels[]> {
+  const rows = await db.labels.bulkGet([...ids])
+  return ids.map((id, i) => rows[i] ?? emptyLabels(id))
+}
+
+/** Apply the same change to several photos' labels. */
+export async function labelPhotos(ids: readonly string[], patch: LabelPatch): Promise<void> {
+  await db.transaction('rw', db.labels, async () => {
+    const rows = await labelsFor(ids)
+    await db.labels.bulkPut(rows.map((l) => ({ ...l, ...patch, id: l.id })))
+  })
+}
+
+/** Set strip numbers, photo id → number. */
+export async function setStripNumbers(numbers: ReadonlyMap<string, number>): Promise<void> {
+  await db.transaction('rw', db.labels, async () => {
+    const ids = [...numbers.keys()]
+    const rows = await labelsFor(ids)
+    await db.labels.bulkPut(rows.map((l) => ({ ...l, strip: numbers.get(l.id) ?? l.strip })))
+  })
+}
+
+/** Set each photo's test day back to the day it was taken. */
+export async function resetTestDays(ids: readonly string[]): Promise<void> {
+  await db.transaction('rw', db.photos, db.labels, async () => {
+    const photos = await db.photos.bulkGet([...ids])
+    const rows = await labelsFor(ids)
+    await db.labels.bulkPut(rows.map((l, i) => ({ ...l, testDay: photos[i]?.taken ? dayOf(photos[i]!.taken!.local) : l.testDay })))
+  })
+}
+
+// ---- Fountains ----
+
+function isFountainList(v: unknown): v is Fountain[] {
+  return Array.isArray(v) && v.every((f) => f && typeof f.code === 'string' && typeof f.building === 'string')
+}
+
+export async function readFountains(): Promise<Fountain[]> {
+  const row = await db.settings.get(FOUNTAINS_KEY)
+  return isFountainList(row?.value) ? row.value.map((f) => ({ code: f.code, building: f.building, note: f.note ?? '' })) : [...DEFAULT_FOUNTAINS]
+}
+
+export async function saveFountains(list: readonly Fountain[]): Promise<void> {
+  await db.settings.put({ key: FOUNTAINS_KEY, value: list.map((f) => ({ ...f })) })
+}
+
+/** Change a fountain's building or note. */
+export async function updateFountain(code: string, patch: Partial<Omit<Fountain, 'code'>>): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    const list = await readFountains()
+    await saveFountains(list.map((f) => (f.code === code ? { ...f, ...patch } : f)))
+  })
+}
+
+export async function addFountain(f: Fountain): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    const list = await readFountains()
+    const err = fountainCodeError(f.code, list)
+    if (err) throw new Error(err)
+    await saveFountains([...list, { ...f, code: f.code.trim() }])
+  })
+}
+
+/** Rename a fountain's code, relabeling its photos to match. */
+export async function renameFountain(from: string, to: string): Promise<void> {
+  const next = to.trim()
+  if (next === from) return
+  await db.transaction('rw', db.settings, db.labels, async () => {
+    const list = await readFountains()
+    const err = fountainCodeError(next, list, from)
+    if (err) throw new Error(err)
+    await saveFountains(list.map((f) => (f.code === from ? { ...f, code: next } : f)))
+    await db.labels.filter((l) => l.fountain === from).modify({ fountain: next })
+  })
+}
+
+/** Delete a fountain; its photos lose their fountain label. Returns how many photos that was. */
+export async function deleteFountain(code: string): Promise<number> {
+  return db.transaction('rw', db.settings, db.labels, async () => {
+    const list = await readFountains()
+    await saveFountains(list.filter((f) => f.code !== code))
+    return db.labels.filter((l) => l.fountain === code).modify({ fountain: null })
+  })
 }

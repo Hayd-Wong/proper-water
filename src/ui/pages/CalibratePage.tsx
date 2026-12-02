@@ -30,14 +30,13 @@ import { ChartGrid } from '../calibrate/ChartGrid'
 import { Loupe } from '../calibrate/Loupe'
 import { SampleDetails } from '../calibrate/SampleDetails'
 import { sampleBlockAt } from '../calibrate/sampling'
-import { DropZone, FileButton, download, errorText } from '../components'
-import { createStore, useObjectUrl, usePhotoImage } from '../hooks'
+import { DropZone, FileButton, Toast, addResultNotice, download, errorText, useNotice } from '../components'
+import { createStore, usePhotoImage } from '../hooks'
+import { thumbUrl, useReleaseRemovedThumbs } from '../thumbs'
 
 const DEG = Math.PI / 180
 const EMPTY: PhotoRow[] = []
 const MIN_BLOCK = 6
-
-type Notice = { kind: 'info' | 'error'; text: string } | null
 
 function PhotoThumb({
   photo,
@@ -52,7 +51,7 @@ function PhotoThumb({
   onSelect: () => void
   onRemove: () => void
 }) {
-  const url = useObjectUrl(photo.thumb)
+  const url = thumbUrl(photo)
   return (
     <div className={`photo-thumb${active ? ' active' : ''}`}>
       <button type="button" className="thumb-button" onClick={onSelect} title={photo.name} aria-pressed={active}>
@@ -82,6 +81,7 @@ export function CalibratePage() {
 
   const [photoId, setPhotoId] = useState<string | null>(null)
   const photo = photos.find((p) => p.id === photoId) ?? photos[0]
+  useReleaseRemovedThumbs('bottle', photos === EMPTY ? undefined : photos)
   const { image, error: imageError } = usePhotoImage(photo)
   const blockSize = photo?.blockSize ?? 30
 
@@ -96,7 +96,7 @@ export function CalibratePage() {
   const [order, setOrder] = useState<'column' | 'row'>('column')
   const [mode, setMode] = useState<'sample' | 'edges'>('sample')
   const [pendingEdge, setPendingEdge] = useState<number | null>(null)
-  const [notice, setNotice] = useState<Notice>(null)
+  const [notice, setNotice] = useNotice()
   const [focus, setFocus] = useState<{ photoId: string; x: number; y: number; size: number } | null>(null)
   const hoverStore = useMemo(() => createStore<HoverPoint | null>(null), [])
   const viewerApi = useRef<ViewerApi | null>(null)
@@ -112,12 +112,6 @@ export function CalibratePage() {
   useEffect(() => {
     if (import.meta.env.DEV) Object.assign(window, { __pwViewer: viewerApi })
   }, [])
-
-  useEffect(() => {
-    if (!notice) return
-    const t = setTimeout(() => setNotice(null), notice.kind === 'error' ? 9000 : 5000)
-    return () => clearTimeout(t)
-  }, [notice])
 
   const selSample = cal.rows[sel.row].blocks[sel.index]
 
@@ -149,15 +143,11 @@ export function CalibratePage() {
   }, [cal])
 
   const onFiles = useCallback(async (files: File[]) => {
-    setNotice({ kind: 'info', text: `Adding ${files.length} photo${files.length === 1 ? '' : 's'}…` })
+    setNotice({ kind: 'info', text: `Adding ${files.length} photo${files.length === 1 ? '' : 's'}…`, sticky: true })
     const res = await addPhotos(files, 'bottle')
     if (res.added.length) setPhotoId(res.added[res.added.length - 1].id)
-    const parts: string[] = []
-    if (res.added.length) parts.push(`Added ${res.added.length} photo${res.added.length === 1 ? '' : 's'}.`)
-    if (res.duplicates.length) parts.push(`Already added: ${res.duplicates.join(', ')}.`)
-    if (res.failed.length) parts.push(`Couldn't add ${res.failed.map((f) => `${f.name} (${f.reason})`).join('; ')}.`)
-    setNotice({ kind: res.failed.length ? 'error' : 'info', text: parts.join(' ') })
-  }, [])
+    setNotice(addResultNotice(res, 'bottle'))
+  }, [setNotice])
 
   const onRemove = useCallback(
     async (p: PhotoRow) => {
@@ -490,15 +480,7 @@ export function CalibratePage() {
         <ChartGrid cal={cal} selected={sel} onSelect={setSel} onKitRange={onKitRange} />
       </section>
 
-      {/* A floating toast, so a message coming or going never shifts the photo under the pointer. */}
-      {notice && (
-        <div className={`toast ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
-          <span>{notice.text}</span>
-          <button type="button" className="toast-close" onClick={() => setNotice(null)} aria-label="Dismiss message">
-            ×
-          </button>
-        </div>
-      )}
+      <Toast notice={notice} onClose={() => setNotice(null)} />
     </div>
   )
 }
