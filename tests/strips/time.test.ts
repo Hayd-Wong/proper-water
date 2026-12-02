@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayOf, formatDay, formatShortDay, formatTime, isDay, localDateTime, takenAtFor } from '../../src/strips/time'
+import { dayOf, formatDay, formatShortDay, formatTime, isDay, localDateTime, localSeconds, takenAtFor } from '../../src/strips/time'
 
 describe('capture time and test day', () => {
   it('writes a timestamp as local date-time', () => {
@@ -15,6 +15,14 @@ describe('capture time and test day', () => {
       source: 'exif',
     })
     expect(takenAtFor(null, fileMs)).toEqual({ local: '2026-12-02T12:00:00', offset: null, source: 'file' })
+  })
+
+  it('measures the time between two local date-times', () => {
+    expect(localSeconds('2026-11-23T13:32:38') - localSeconds('2026-11-23T13:32:37')).toBe(1)
+    expect(localSeconds('2026-11-24T00:00:05') - localSeconds('2026-11-23T23:59:50')).toBe(15)
+    // The clocks-back night: still the plain difference of the written times.
+    expect(localSeconds('2026-11-01T02:00:00') - localSeconds('2026-11-01T01:00:00')).toBe(3600)
+    expect(localSeconds('nonsense')).toBeNaN()
   })
 
   it('takes the test day from the local date', () => {

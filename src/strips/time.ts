@@ -24,6 +24,12 @@ export function takenAtFor(exif: ExifTime | null, lastModified: number): TakenAt
   return { local: localDateTime(lastModified), offset: null, source: 'file' }
 }
 
+/** A local date-time as seconds on a uniform clock (treated as UTC, so no daylight-saving jumps), for differences. */
+export function localSeconds(local: string): number {
+  const m = local.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/)
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000 : NaN
+}
+
 /** "YYYY-MM-DD" of a local date-time. */
 export function dayOf(local: string): string {
   return local.slice(0, 10)

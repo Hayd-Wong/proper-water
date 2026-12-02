@@ -14,11 +14,13 @@ import {
   DEFAULT_FOUNTAINS,
   SAMPLE_TYPE_NAME,
   byTaken,
+  countStrips,
   emptyLabels,
   fountainTitle,
   groupStrips,
   needsLabels,
   stripConflicts,
+  stripShots,
   type Fountain,
   type StripGroup,
   type StripItem,
@@ -99,7 +101,8 @@ export function StripsPage() {
   const existing = useMemo(() => new Set(orderIds), [orderIds])
   const selection = useMemo(() => pruneSelection(sel, existing), [sel, existing])
   const selected = useMemo(() => order.filter((i) => selection.ids.has(i.id)), [order, selection])
-  const conflicts = useMemo(() => stripConflicts(items.map((i) => i.labels)), [items])
+  const conflicts = useMemo(() => stripConflicts(items), [items])
+  const shots = useMemo(() => stripShots(items), [items])
   const labeled = items.filter((i) => !needsLabels(i.labels)).length
   const perFountain = useMemo(() => {
     const m = new Map<string, number>()
@@ -162,6 +165,7 @@ export function StripsPage() {
       thumb={thumbUrl(photoById.get(i.id)!)}
       selected={selection.ids.has(i.id)}
       conflict={conflicts.has(i.id)}
+      shots={shots.get(i.id) ?? 1}
       grouped={view === 'grouped'}
       onClick={onCardClick}
     />
@@ -248,14 +252,18 @@ export function StripsPage() {
             {groups ? (
               groups.map((g) => {
                 const clash = g.items.filter((i) => conflicts.has(i.id)).length
+                const strips = countStrips(g.items)
+                const photosIn = g.items.length
                 return (
                   <div className={`strip-group${g.unlabeled ? ' unlabeled' : ''}`} key={g.key}>
                     <div className="group-head">
                       <h3>{groupTitle(g, fountains)}</h3>
                       <span className="muted small">
-                        {g.items.length} strip{g.items.length === 1 ? '' : 's'}
+                        {g.unlabeled
+                          ? `${photosIn} photo${photosIn === 1 ? '' : 's'}`
+                          : `${strips} strip${strips === 1 ? '' : 's'}${strips === photosIn ? '' : `, ${photosIn} photos`}`}
                       </span>
-                      {clash > 0 && <span className="badge s-fail">{clash} share a strip number</span>}
+                      {clash > 0 && <span className="badge s-fail">{clash} share a number but weren't shot together</span>}
                       <span className="spacer" />
                       <button type="button" className="small" onClick={() => setSel(selectOnly(g.items.map((i) => i.id)))}>
                         Select group

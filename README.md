@@ -39,7 +39,9 @@ clears the selected block, `E` sets edges, `F` fits the photo.
    range, ⌘/Ctrl-click (or its checkbox) to add or remove one, ⌘/Ctrl-A for all, Escape for none.
 4. **Number them by time taken** numbers the selected strips 1, 2, 3… in the order they were
    taken, separately for each fountain, sample and day, after any numbers already used there.
-   Two photos with the same fountain, sample, day and number get a red "same #" badge.
+   Photos taken within 30 s of each other are repeat shots of one strip: they share its number,
+   show a "2 shots" badge, and will be averaged into one reading. Photos with the same number that
+   weren't taken together get a red "same #" badge, since that's probably a labeling slip.
 5. The **Fountains** list (F1–F6 to start) holds each fountain's building, so the building fills in
    on every photo of that fountain. Renaming a code relabels its photos; deleting one clears it.
 6. **By fountain** groups the photos by fountain and sample, optionally split by day. Photos still

@@ -15,6 +15,7 @@ export const StripCard = memo(function StripCard({
   thumb,
   selected,
   conflict,
+  shots,
   grouped,
   onClick,
 }: {
@@ -23,6 +24,8 @@ export const StripCard = memo(function StripCard({
   thumb: string
   selected: boolean
   conflict: boolean
+  /** How many photos show this photo's strip. */
+  shots: number
   /** In the grouped view the group header already says the fountain and sample type. */
   grouped: boolean
   onClick: (c: CardClick) => void
@@ -64,11 +67,15 @@ export const StripCard = memo(function StripCard({
       >
         {selected ? '✓' : ''}
       </span>
-      {conflict && (
-        <span className="strip-conflict" title="Another photo has the same fountain, sample type, day and strip number">
+      {conflict ? (
+        <span className="strip-badge conflict" title="Another photo has this fountain, sample, day and strip number but wasn't taken with it">
           same #
         </span>
-      )}
+      ) : shots > 1 ? (
+        <span className="strip-badge" title={`${shots} photos of this strip, taken together; their readings will be averaged`}>
+          {shots} shots
+        </span>
+      ) : null}
     </div>
   )
 })

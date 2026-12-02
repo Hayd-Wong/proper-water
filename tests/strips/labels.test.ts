@@ -9,9 +9,12 @@ import {
   groupStrips,
   needsLabels,
   nextFountainCode,
+  countStrips,
   numberStrips,
   sharedField,
+  shotTogether,
   stripConflicts,
+  stripShots,
   type Fountain,
   type SampleType,
   type StripItem,
@@ -100,17 +103,55 @@ describe('groupStrips', () => {
   })
 })
 
-describe('stripConflicts', () => {
-  it('flags photos with the same fountain, sample, day and strip number', () => {
-    const ls = [
-      item('a', 't', 'F1', 'flush', '2026-11-18', 1).labels,
-      item('b', 't', 'F1', 'flush', '2026-11-18', 1).labels,
-      item('c', 't', 'F1', 'flush', '2026-11-25', 1).labels,
-      item('d', 't', 'F1', 'first-draw', '2026-11-18', 1).labels,
-      item('e', 't', 'F1', 'flush', '2026-11-18', null).labels,
-      item('f', 't', 'F1', 'flush', '2026-11-18', null).labels,
+describe('repeat shots of one strip', () => {
+  it('counts photos taken within 30 s of each other as shot together, but never file-dated ones', () => {
+    const a = item('a', '2026-11-23T13:32:37', 'F1', 'flush')
+    expect(shotTogether(a, item('b', '2026-11-23T13:32:38', 'F1', 'flush'))).toBe(true)
+    expect(shotTogether(a, item('c', '2026-11-23T13:33:07', 'F1', 'flush'))).toBe(true)
+    expect(shotTogether(a, item('d', '2026-11-23T13:33:44', 'F1', 'flush'))).toBe(false)
+    expect(shotTogether(a, { ...item('e', '2026-11-23T13:32:37', 'F1', 'flush'), fileDated: true })).toBe(false)
+    // Across midnight.
+    expect(shotTogether(item('f', '2026-11-23T23:59:50', null, null), item('g', '2026-11-24T00:00:05', null, null))).toBe(true)
+  })
+
+  it('flags photos labeled as one strip only when they were not shot together', () => {
+    const items = [
+      item('a', '2026-11-18T09:00:00', 'F1', 'flush', '2026-11-18', 1),
+      item('b', '2026-11-18T09:00:01', 'F1', 'flush', '2026-11-18', 1),
+      item('c', '2026-11-18T09:06:00', 'F1', 'flush', '2026-11-18', 2),
+      item('d', '2026-11-18T09:20:00', 'F1', 'flush', '2026-11-18', 2),
+      item('e', '2026-11-18T09:30:00', 'F1', 'flush', '2026-11-25', 1),
+      item('f', '2026-11-18T09:30:00', 'F1', 'first-draw', '2026-11-18', 1),
+      { ...item('g', '2026-12-02T11:30:00', 'F2', 'flush', '2026-11-18', 1), fileDated: true },
+      { ...item('h', '2026-12-02T11:35:00', 'F2', 'flush', '2026-11-18', 1), fileDated: true },
     ]
-    expect([...stripConflicts(ls)].sort()).toEqual(['a', 'b'])
+    // a and b are two shots of strip 1; c and d were taken 14 min apart yet both say strip 2.
+    expect([...stripConflicts(items)].sort()).toEqual(['c', 'd'])
+    expect(Object.fromEntries(stripShots(items))).toEqual({ a: 2, b: 2, c: 2, d: 2, e: 1, f: 1, g: 2, h: 2 })
+    expect(countStrips(items.slice(0, 2))).toBe(1)
+    expect(countStrips([...items.slice(0, 2), item('x', '2026-11-18T10:00:00', 'F1', 'flush')])).toBe(2)
+  })
+
+  it('numbers the first test session as 8 strips: each pair of shots shares a number', () => {
+    // Capture times of the 15 strip photos from 2026-11-23 (IMG_3804–3819, no 3808).
+    const times = ['13:32:37', '13:32:38', '13:33:44', '13:33:45', '13:36:00', '13:36:01', '13:40:18', '13:40:18', '13:43:44',
+      '13:46:10', '13:46:10', '13:49:05', '13:49:06', '13:50:37', '13:50:38']
+    const session = times.map((t, k) => item(`p${k}`, `2026-11-23T${t}`, 'F1', 'first-draw', '2026-11-23'))
+    const n = numberStrips(session, session)
+    expect(session.map((p) => n.get(p.id))).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 8])
+  })
+
+  it('gives a photo the number of an already-numbered photo it was shot with', () => {
+    const first = item('a', '2026-11-23T13:32:37', 'F1', 'flush', '2026-11-23', 4)
+    const second = item('b', '2026-11-23T13:32:38', 'F1', 'flush', '2026-11-23')
+    const later = item('c', '2026-11-23T13:40:00', 'F1', 'flush', '2026-11-23')
+    expect(Object.fromEntries(numberStrips([second, later], [first, second, later]))).toEqual({ b: 4, c: 5 })
+  })
+
+  it('never merges photos timed only by their file date', () => {
+    const a = { ...item('a', '2026-12-02T11:30:00', 'F1', 'flush'), fileDated: true }
+    const b = { ...item('b', '2026-12-02T11:30:00', 'F1', 'flush'), fileDated: true }
+    expect(Object.fromEntries(numberStrips([a, b], [a, b]))).toEqual({ a: 1, b: 2 })
   })
 })
 

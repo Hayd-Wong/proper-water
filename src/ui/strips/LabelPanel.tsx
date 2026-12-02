@@ -217,12 +217,12 @@ export function LabelPanel({
       </div>
       <p className="muted small">
         Numbers 1, 2, 3… in the order the photos were taken, separately for each fountain, sample and day, after any numbers
-        already used there.
+        already used there. Photos taken within 30 s of each other are shots of one strip and share its number.
       </p>
       {inConflict > 0 && (
         <p className="notice error small">
-          {inConflict === 1 ? 'One of these photos shares' : `${inConflict} of these photos share`} a strip number with another
-          photo of the same fountain, sample and day.
+          {inConflict === 1 ? 'One of these photos shares' : `${inConflict} of these photos share`} a strip number with a photo
+          of the same fountain, sample and day that wasn't taken with it.
         </p>
       )}
 

@@ -3,8 +3,11 @@
  *
  * Each fountain is in one building, so the building lives on the fountain list (F1–F6 to start)
  * and every photo of that fountain picks it up. A photo needs a fountain, a sample type and a
- * test day to be grouped; the strip number tells strips of the same group apart.
+ * test day to be grouped; the strip number tells strips of the same group apart. Several photos
+ * can show one strip: repeat shots, taken seconds apart, share its number.
  */
+
+import { localSeconds } from './time'
 
 export type SampleType = 'first-draw' | 'flush'
 export const SAMPLE_TYPES: readonly SampleType[] = ['first-draw', 'flush']
@@ -149,40 +152,96 @@ export function groupStrips(items: readonly StripItem[], fountains: readonly Fou
   return [...head, ...sorted]
 }
 
-/** Photos that share fountain, sample type, day and strip number with another photo: likely a labeling slip. */
-export function stripConflicts(labels: Iterable<StripLabels>): Set<string> {
-  const byKey = new Map<string, string[]>()
-  for (const l of labels) {
-    if (!l.fountain || !l.sampleType || !l.testDay || l.strip === null) continue
-    const k = `${l.fountain}|${l.sampleType}|${l.testDay}|${l.strip}`
-    const ids = byKey.get(k)
-    if (ids) ids.push(l.id)
-    else byKey.set(k, [l.id])
+/**
+ * Photos taken within this many seconds of each other show the same strip (repeat shots). A strip
+ * is read 15–45 s after dipping and swapping in the next one takes far longer; in the first test
+ * session repeat shots were 0–1 s apart and different strips at least 66 s apart.
+ */
+export const SAME_STRIP_SECONDS = 30
+
+/** Taken close enough together to be shots of one strip. Photos timed only by their file date never count. */
+export function shotTogether(a: StripItem, b: StripItem): boolean {
+  if (a.fileDated || b.fileDated) return false
+  return Math.abs(localSeconds(a.taken) - localSeconds(b.taken)) <= SAME_STRIP_SECONDS
+}
+
+const groupOf = (l: StripLabels) => `${l.fountain ?? ''}|${l.sampleType ?? ''}|${l.testDay ?? ''}`
+
+/** Fountain, sample, day and strip number, or null when any of them is missing. */
+function stripKey(l: StripLabels): string | null {
+  return l.fountain && l.sampleType && l.testDay && l.strip !== null ? `${groupOf(l)}|${l.strip}` : null
+}
+
+function byStrip(items: Iterable<StripItem>): Map<string, StripItem[]> {
+  const m = new Map<string, StripItem[]>()
+  for (const it of items) {
+    const k = stripKey(it.labels)
+    if (k === null) continue
+    const list = m.get(k)
+    if (list) list.push(it)
+    else m.set(k, [it])
   }
-  const out = new Set<string>()
-  for (const ids of byKey.values()) if (ids.length > 1) ids.forEach((id) => out.add(id))
-  return out
+  return m
 }
 
 /**
- * Strip numbers for the selected photos, in the order they were taken, counted separately for
- * each fountain, sample type and day. Each group carries on after the highest number its
- * unselected photos already use, so adding photos to a group doesn't start over at 1.
+ * Photos labeled as the same strip (fountain, sample, day and number) that weren't taken
+ * together: likely a labeling slip. Repeat shots seconds apart are fine, and so are photos timed
+ * only by their file date, since their times can't tell.
+ */
+export function stripConflicts(items: Iterable<StripItem>): Set<string> {
+  const out = new Set<string>()
+  for (const list of byStrip(items).values()) {
+    const timed = list.filter((i) => !i.fileDated).sort(byTaken)
+    if (timed.some((it, k) => k > 0 && !shotTogether(timed[k - 1], it))) list.forEach((i) => out.add(i.id))
+  }
+  return out
+}
+
+/** How many photos show each photo's strip (1 when it's the only one, or isn't numbered yet). */
+export function stripShots(items: Iterable<StripItem>): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const list of byStrip(items).values()) for (const it of list) out.set(it.id, list.length)
+  return out
+}
+
+/** How many strips some photos show: one per strip number, plus one per photo not numbered yet. */
+export function countStrips(items: readonly StripItem[]): number {
+  return byStrip(items).size + items.filter((i) => stripKey(i.labels) === null).length
+}
+
+/**
+ * Strip numbers for the selected photos, counted separately for each fountain, sample type and
+ * day, in the order the photos were taken. Photos shot together (SAME_STRIP_SECONDS) share a
+ * number, including joining an already-numbered photo they were shot with. Otherwise each group
+ * carries on after the highest number it already uses, so adding photos doesn't start over at 1.
  */
 export function numberStrips(selected: readonly StripItem[], all: readonly StripItem[]): Map<string, number> {
   const chosen = new Set(selected.map((i) => i.id))
-  const groupOf = (l: StripLabels) => `${l.fountain ?? ''}|${l.sampleType ?? ''}|${l.testDay ?? ''}`
   const last = new Map<string, number>()
+  const numbered = new Map<string, StripItem[]>()
   for (const it of all) {
     if (chosen.has(it.id) || it.labels.strip === null) continue
     const g = groupOf(it.labels)
     last.set(g, Math.max(last.get(g) ?? 0, it.labels.strip))
+    numbered.set(g, [...(numbered.get(g) ?? []), it])
   }
   const out = new Map<string, number>()
+  const prev = new Map<string, { item: StripItem; n: number }>()
   for (const it of [...selected].sort(byTaken)) {
     const g = groupOf(it.labels)
-    const n = (last.get(g) ?? 0) + 1
-    last.set(g, n)
+    const before = prev.get(g)
+    let n: number
+    if (before && shotTogether(before.item, it)) n = before.n
+    else {
+      const partner = numbered.get(g)?.find((o) => shotTogether(o, it))
+      if (partner) n = partner.labels.strip!
+      else {
+        n = (last.get(g) ?? 0) + 1
+        last.set(g, n)
+      }
+    }
+    prev.set(g, { item: it, n })
     out.set(it.id, n)
   }
   return out
