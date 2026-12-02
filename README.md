@@ -1,0 +1,60 @@
+# Proper Water
+
+Reads Bestprod 16-in-1 water test strips from photos, for the ME 4506 campus drinking-fountain study.
+You calibrate the color chart once from photos of the kit bottle. Then each strip pad is matched to
+the chart by CIELAB color difference.
+
+Everything runs in the browser. Photos and results are saved in the browser's own storage
+(IndexedDB) and are never uploaded anywhere. To share with the group, export a JSON file.
+
+**Status:** step 1 of 6 (chart calibration) is built. Next: upload and labeling, pad detection,
+color matching, results and export, then deployment to GitHub Pages.
+
+## Calibrating the chart
+
+1. **Calibrate** tab → **Add bottle photos**. Use the original photo files from the phone. Copies
+   sent through chat apps are converted to sRGB and lose the saturated yellows and oranges; the
+   app flags such blocks as "clipped".
+2. Click the bottle's left edge, then its right edge. The photo is shaded wherever the label turns
+   more than 30° away from the camera. Blocks sampled there get a warning, so sample each block
+   from the photo where it faces the camera.
+3. Set **Block size** so the thin white outline matches one printed block.
+4. Click the middle of each block. The yellow box is the area averaged; the dashed blue boxes are
+   the white label it is corrected against. After each click the selection moves down the column
+   (or across the row, if you choose that).
+5. Use **Kit range** on each row to record the black box printed around part of that row.
+6. **Export JSON** to save a copy, or to hand the calibration to a teammate (**Import JSON**).
+
+Keys: `[` `]` block size (`{` `}` ×5), arrows choose a block, `N`/`P` next/previous, Backspace
+clears the selected block, `E` sets edges, `F` fits the photo.
+
+## How the color is measured
+
+- **Sample.** The middle 50 % of the block, narrowed by cos θ on the curved bottle. Each pixel is
+  decoded to linear light. The 75 % of pixels closest to the median color are kept, which drops
+  printed text and glare, and averaged.
+- **White.** The label directly above and below the block: the pixels between the 60th and 97th
+  luminance percentile. Because the white is measured right next to the block, it shares the
+  block's curvature shading and the light's falloff.
+- **Correction.** A Bradford chromatic adaptation maps that white to D65 (L\* = 100), which
+  cancels exposure and color cast. The answer is the same whether the phone stored the photo as
+  sRGB or Display P3.
+- **Color difference.** CIELAB (D65) and CIEDE2000. The chart shows ΔE00 between neighboring
+  blocks: amber under 5, red under 2.5 (too close to tell apart reliably).
+
+iPhone photos are Display P3. The app reads them in P3 (Chrome and Safari can), so "clipped" means
+the camera itself clipped.
+
+## Development
+
+Needs Node 22.12 or newer.
+
+```bash
+npm install
+npm run dev        # then open the URL Vite prints, e.g. http://localhost:5173/proper-water/
+npm test           # unit tests (Vitest)
+npm run build      # type-check and build into dist/
+```
+
+Put local test photos in `test-photos/`. That folder and every photo file type are git-ignored, so
+photos never end up in the repository.

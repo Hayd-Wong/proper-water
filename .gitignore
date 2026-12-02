@@ -1,0 +1,32 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Photos never go in the repo. Put test photos in test-photos/ (ignored).
+test-photos/
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.png
+*.PNG
+*.heic
+*.HEIC
+*.heif
+*.HEIF
+*.webp
+*.dng
+*.DNG
+*.tif
+*.tiff
+
+# Local tool settings
+.claude/
+*.local
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
