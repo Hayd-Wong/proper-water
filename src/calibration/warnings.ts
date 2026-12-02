@@ -18,7 +18,7 @@ export function warningText(code: BlockWarning, s: BlockSample): string {
     case 'white-few':
       return 'Too little white label above and below the block to correct with.'
     case 'white-uneven':
-      return `The white around the block is uneven (spread ΔE ${s.whiteSpread.toFixed(1)}), so the correction is less certain.`
+      return `The white around the block is uneven (ΔE ${s.whiteSpread.toFixed(1)} across it), so the correction is less certain. Check the click is centred and the block size matches.`
     case 'white-dark':
       return 'The white reference came out darker than the block, so it probably hit text or shadow. Check the block size.'
     case 'gamut-fallback':

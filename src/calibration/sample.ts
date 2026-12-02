@@ -17,8 +17,9 @@
  * not gamma-encoded numbers, is what a larger, blurrier pixel would have recorded).
  *
  * White. In the bands, dark text and lines are the minority and the label is the bright majority,
- * so take the pixels between the 60th and 97th percentile of luminance (dropping the top 3 % as
- * possible glare) and average them in linear light.
+ * so find the paper's level (a window centred on it, see paperWindow, which also drops glare) and
+ * average its pixels in linear light. The bands above and below are measured separately first:
+ * one with something printed in it is left out (see blockWhite).
  *
  * Correction. lab = Lab(adaptToWhite(XYZ_sample, XYZ_white)): a Bradford chromatic adaptation in
  * linear light (see color/spaces.ts), so the label white becomes L* 100, a* = b* = 0 whatever the
@@ -29,7 +30,7 @@ import { deltaE76 } from '../color/deltaE'
 import { LINEAR_8BIT, RGB_TO_XYZ, labRelativeToWhite, linearToLab, luminance, xyzToLab, type Vec3, type WorkingSpace } from '../color/spaces'
 import { mulMatVec } from '../lib/mat3'
 import { median, quantileSorted, sortedCopy } from '../lib/stats'
-import type { BlockWarning } from './types'
+import type { BlockWarning, WhiteFrom } from './types'
 
 /** A rectangle of pixels copied out of a photo. */
 export interface PixelRegion {
@@ -65,7 +66,16 @@ export interface BlockGeometry {
 export const SAMPLE_FRACTION = 0.5
 export const WHITE_BAND = { inner: 0.6, outer: 0.95 } as const
 export const KEEP_FRACTION = 0.75
-export const WHITE_QUANTILES = { lo: 0.6, hi: 0.97 } as const
+/**
+ * Finding the paper in a white band: start at the 75th percentile of luminance, then take the
+ * mean ± PAPER_K σ of the pixels inside the window, a few times over. The window stays centred on
+ * the paper's own level, so pixel noise doesn't push the white up, while printed text (darker)
+ * and glare (brighter) fall outside it. The window is never narrower than ±PAPER_MIN_WIDTH.
+ */
+export const PAPER_K = 2.5
+export const PAPER_MIN_WIDTH = 0.01
+/** A ±2.5 σ window keeps 95.5 % of a normal distribution's standard deviation. */
+const PAPER_TRUNCATION = 0.955
 
 /** Warning thresholds. First guesses, to be tuned on real photos. */
 export const LIMITS = {
@@ -201,15 +211,80 @@ export interface WhiteStats {
   linear: Vec3
   pixels: number
   used: number
+  /**
+   * How uneven the white is: RMS ΔE76 between small areas of the band (a 4 × 2 grid per band)
+   * and the overall white. Pixel noise averages out in each area, so this tracks shadows,
+   * gradients and stray printing, and doesn't grow with the photo's resolution.
+   */
   spread: number
   luminance: number
+  from: WhiteFrom
 }
 
-/** The label white in the bands: mean of the pixels between the 60th and 97th luminance percentile. */
-export function whiteStats(region: PixelRegion, rects: Rect[]): WhiteStats {
-  const offs = rects.flatMap((r) => pixelOffsets(region, r))
+/** Each band is split into this grid of areas to measure how even the white is. */
+export const WHITE_CELLS = { cols: 4, rows: 2 } as const
+/**
+ * The two bands sit about 1.5 block heights apart. The light falls off by only ~3–4 % over that
+ * distance in the bottle photos, so a band more than 8 % darker than the other has something
+ * printed in it (the next row's labels or range box, the blue band under the last row) and is
+ * left out.
+ */
+export const WHITE_BANDS_AGREE = 0.92
+/**
+ * A band that is uneven (spread above this) and more than twice as uneven as the other is left
+ * out too: typically a click a little off center puts the block's own blurred edge in it.
+ * Clean bands measured 1–3 in the 24-megapixel bottle photos.
+ */
+export const WHITE_BAND_MAX_SPREAD = 3
+
+/** The luminance window holding the paper's pixels (see PAPER_K). */
+export function paperWindow(Y: ArrayLike<number>): [number, number] {
+  const sorted = sortedCopy(Y)
+  let c = quantileSorted(sorted, 0.75)
+  // First σ: median absolute deviation of the brighter half from c (the paper is the bright majority).
+  const dev = sortedCopy(Array.from(sorted.subarray(Math.floor(sorted.length / 2)), (v) => Math.abs(v - c)))
+  let sd = 1.4826 * quantileSorted(dev, 0.5)
+  const half = () => Math.max(PAPER_K * sd, PAPER_MIN_WIDTH * c)
+  for (let it = 0; it < 4; it++) {
+    const lo = c - half()
+    const hi = c + half()
+    let sum = 0
+    let sum2 = 0
+    let n = 0
+    for (let k = 0; k < Y.length; k++) {
+      const v = Y[k]
+      if (v < lo || v > hi) continue
+      sum += v
+      sum2 += v * v
+      n++
+    }
+    if (n < 2) break
+    c = sum / n
+    sd = Math.sqrt(Math.max(0, sum2 / n - c * c)) / PAPER_TRUNCATION
+  }
+  return [c - half(), c + half()]
+}
+
+/** The label white in the given bands: mean of the paper's pixels (see paperWindow). */
+export function whiteStats(region: PixelRegion, rects: Rect[], from: WhiteFrom = 'both'): WhiteStats {
+  const offs: number[] = []
+  const cell: number[] = []
+  const { cols, rows } = WHITE_CELLS
+  rects.forEach((r, ri) => {
+    const w = r.x1 - r.x0
+    const h = r.y1 - r.y0
+    for (const o of pixelOffsets(region, r)) {
+      const p = o / 4
+      const x = region.x0 + (p % region.width) + 0.5
+      const y = region.y0 + Math.floor(p / region.width) + 0.5
+      const cx = Math.min(cols - 1, Math.floor(((x - r.x0) / w) * cols))
+      const cy = Math.min(rows - 1, Math.floor(((y - r.y0) / h) * rows))
+      offs.push(o)
+      cell.push((ri * rows + cy) * cols + cx)
+    }
+  })
   const n = offs.length
-  const none: WhiteStats = { linear: [NaN, NaN, NaN], pixels: n, used: 0, spread: NaN, luminance: NaN }
+  const none: WhiteStats = { linear: [NaN, NaN, NaN], pixels: n, used: 0, spread: NaN, luminance: NaN, from }
   if (n === 0) return none
   const d = region.data
   const lin = new Float64Array(n * 3)
@@ -222,27 +297,55 @@ export function whiteStats(region: PixelRegion, rects: Rect[]): WhiteStats {
     lin[3 * k + 2] = rgb[2]
     Y[k] = luminance(rgb, region.space)
   }
-  const sorted = sortedCopy(Y)
-  const lo = quantileSorted(sorted, WHITE_QUANTILES.lo)
-  const hi = quantileSorted(sorted, WHITE_QUANTILES.hi)
-  const used: number[] = []
-  for (let k = 0; k < n; k++) if (Y[k] >= lo && Y[k] <= hi) used.push(k)
-  if (used.length === 0) return none
+  const [lo, hi] = paperWindow(Y)
+  const nCells = rects.length * rows * cols
+  const cellSum = new Float64Array(nCells * 3)
+  const cellCount = new Uint32Array(nCells)
   let sr = 0
   let sg = 0
   let sb = 0
-  for (const k of used) {
+  let used = 0
+  for (let k = 0; k < n; k++) {
+    if (Y[k] < lo || Y[k] > hi) continue
     sr += lin[3 * k]
     sg += lin[3 * k + 1]
     sb += lin[3 * k + 2]
+    used++
+    const c = cell[k]
+    cellSum[3 * c] += lin[3 * k]
+    cellSum[3 * c + 1] += lin[3 * k + 1]
+    cellSum[3 * c + 2] += lin[3 * k + 2]
+    cellCount[c]++
   }
-  const linear: Vec3 = [sr / used.length, sg / used.length, sb / used.length]
+  if (used === 0) return none
+  const linear: Vec3 = [sr / used, sg / used, sb / used]
   const labW = linearToLab(linear, region.space)
   let ss = 0
-  for (const k of used) {
-    ss += deltaE76(linearToLab([lin[3 * k], lin[3 * k + 1], lin[3 * k + 2]], region.space), labW) ** 2
+  let cells = 0
+  for (let c = 0; c < nCells; c++) {
+    if (cellCount[c] < 3) continue
+    const m = cellCount[c]
+    ss += deltaE76(linearToLab([cellSum[3 * c] / m, cellSum[3 * c + 1] / m, cellSum[3 * c + 2] / m], region.space), labW) ** 2
+    cells++
   }
-  return { linear, pixels: n, used: used.length, spread: Math.sqrt(ss / used.length), luminance: luminance(linear, region.space) }
+  return { linear, pixels: n, used, spread: cells ? Math.sqrt(ss / cells) : 0, luminance: luminance(linear, region.space), from }
+}
+
+/**
+ * The white for a block: both bands together, unless one has something in it, in which case only
+ * the other. A band is left out when it is clearly darker than the other (WHITE_BANDS_AGREE), or
+ * uneven and much more uneven than the other (WHITE_BAND_MAX_SPREAD).
+ */
+export function blockWhite(region: PixelRegion, g: BlockGeometry): WhiteStats {
+  const [a, b] = whiteBands(g)
+  const above = whiteStats(region, [a], 'above')
+  const below = whiteStats(region, [b], 'below')
+  if (above.used === 0 || below.used === 0) return above.used ? above : below.used ? below : { ...above, from: 'both' }
+  const darker = Math.min(above.luminance, below.luminance) / Math.max(above.luminance, below.luminance)
+  if (darker < WHITE_BANDS_AGREE) return above.luminance > below.luminance ? above : below
+  const [even, uneven] = above.spread <= below.spread ? [above, below] : [below, above]
+  if (uneven.spread > WHITE_BAND_MAX_SPREAD && uneven.spread > 2 * even.spread) return even
+  return whiteStats(region, [a, b], 'both')
 }
 
 export interface BlockMeasurement {
@@ -255,7 +358,7 @@ export interface BlockMeasurement {
 
 export function measureBlock(region: PixelRegion, g: BlockGeometry): BlockMeasurement {
   const patch = patchStats(region, sampleRect(g))
-  const white = whiteStats(region, whiteBands(g))
+  const white = blockWhite(region, g)
   const lab: Vec3 = white.used > 0 ? labRelativeToWhite(patch.linear, white.linear, region.space) : [NaN, NaN, NaN]
   return { space: region.space, patch, white, lab }
 }

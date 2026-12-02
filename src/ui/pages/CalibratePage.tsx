@@ -144,7 +144,9 @@ export function CalibratePage() {
 
   const onFiles = useCallback(async (files: File[]) => {
     setNotice({ kind: 'info', text: `Adding ${files.length} photo${files.length === 1 ? '' : 's'}…`, sticky: true })
-    const res = await addPhotos(files, 'bottle')
+    const res = await addPhotos(files, 'bottle', (done, total) =>
+      setNotice({ kind: 'info', text: `Adding photos: ${done} of ${total}…`, sticky: true }),
+    )
     if (res.added.length) setPhotoId(res.added[res.added.length - 1].id)
     setNotice(addResultNotice(res, 'bottle'))
   }, [setNotice])
@@ -344,7 +346,7 @@ export function CalibratePage() {
           ))}
           <DropZone onFiles={(f) => void onFiles(f)}>
             <strong>Add bottle photos</strong>
-            <span className="muted small">Drop the original JPEGs here, or click to choose</span>
+            <span className="muted small">Drop the original photos (JPEG or HEIC) here, or click to choose</span>
           </DropZone>
         </div>
       </section>

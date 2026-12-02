@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { PhotoRow } from '../db/db'
-import { loadImage, releaseImage, type LoadedImage } from '../image/decode'
+import { isHeic, loadImage, releaseImage, type LoadedImage } from '../image/decode'
 
 /** The decoded image for a photo row; released when the photo changes. */
 export function usePhotoImage(photo: PhotoRow | undefined): { image: LoadedImage | null; error: string | null } {
@@ -11,11 +11,12 @@ export function usePhotoImage(photo: PhotoRow | undefined): { image: LoadedImage
   })
   const id = photo?.id ?? null
   const blob = photo?.blob
+  const hint = photo ? { heic: isHeic(photo), space: photo.sourceSpace } : {}
   useEffect(() => {
     if (!id || !blob) return
     let cancelled = false
     let loaded: LoadedImage | null = null
-    loadImage(blob).then(
+    loadImage(blob, hint).then(
       (img) => {
         if (cancelled) return releaseImage(img)
         loaded = img

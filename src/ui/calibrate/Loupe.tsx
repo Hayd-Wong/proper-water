@@ -53,7 +53,7 @@ export function Loupe({
     const sx = px - span / 2
     const sy = py - span / 2
     ctx.imageSmoothingEnabled = false
-    ctx.drawImage(image.img, sx, sy, span, span, 0, 0, css, css)
+    ctx.drawImage(image.source, sx, sy, span, span, 0, 0, css, css)
     const m: Mapper = { x: (v) => (v - sx) * k, y: (v) => (v - sy) * k }
     if (edges && (px <= edges.left || px >= edges.right)) return // off the bottle: nothing to sample
     const t = edges ? bottleTheta(px, edges) : NaN

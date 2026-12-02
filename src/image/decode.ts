@@ -7,10 +7,16 @@
  * can hold and sRGB can't, so each photo is read in the space it was stored in: P3 photos into a
  * Display P3 canvas (Chrome and Safari support this), everything else into sRGB. That way the
  * numbers we analyse are the ones the camera wrote, and "clipped" really means the camera clipped.
+ *
+ * HEIC. Only Safari opens HEIC photos itself. Elsewhere they are decoded here with libheif (see
+ * heicDecode.ts), which gives the stored Display P3 values; those go onto a Display P3 canvas, so
+ * they are read back unchanged like any other photo.
  */
 
 import type { PixelRegion, Rect } from '../calibration/sample'
-import type { WorkingSpace } from '../color/spaces'
+import { LINEAR_8BIT, RGB_TO_XYZ, encode, type WorkingSpace } from '../color/spaces'
+import { invert3 } from '../lib/mat3'
+import type { DecodedPixels } from './heicDecode'
 
 const P3_NAME = 'Display P3'
 
@@ -65,19 +71,21 @@ export function isImageFile(f: File): boolean {
   return f.type.startsWith('image/') || IMAGE_EXT.test(f.name)
 }
 
-export function isHeic(f: File): boolean {
+export function isHeic(f: { type: string; name: string }): boolean {
   return /heic|heif/i.test(f.type) || /\.(heic|heif)$/i.test(f.name)
 }
 
 export interface LoadedImage {
-  img: HTMLImageElement
+  /** What to draw from: the browser's own decoded image, or a canvas holding pixels decoded here (HEIC). */
+  source: HTMLImageElement | HTMLCanvasElement
   width: number
   height: number
-  url: string
+  /** Free the decoded pixels. */
+  release(): void
 }
 
-/** Decode a photo (EXIF orientation applied, as the browser displays it). */
-export async function loadImage(blob: Blob): Promise<LoadedImage> {
+/** Let the browser decode it (EXIF orientation applied, as the browser displays it). */
+async function loadNative(blob: Blob): Promise<LoadedImage> {
   const url = URL.createObjectURL(blob)
   const img = new Image()
   img.decoding = 'async'
@@ -88,11 +96,81 @@ export async function loadImage(blob: Blob): Promise<LoadedImage> {
     URL.revokeObjectURL(url)
     throw new Error("this browser couldn't open the image")
   }
-  return { img, width: img.naturalWidth, height: img.naturalHeight, url }
+  return { source: img, width: img.naturalWidth, height: img.naturalHeight, release: () => URL.revokeObjectURL(url) }
+}
+
+const P3_TO_SRGB = (() => {
+  const toXyz = RGB_TO_XYZ['display-p3']
+  const fromXyz = invert3(RGB_TO_XYZ.srgb)
+  return fromXyz.map((row) => [0, 1, 2].map((j) => row[0] * toXyz[0][j] + row[1] * toXyz[1][j] + row[2] * toXyz[2][j]))
+})()
+const ENCODE_STEPS = 16384
+let encodeTable: Uint8ClampedArray | null = null
+
+/**
+ * 8-bit Display P3 pixels → 8-bit sRGB, in place, for browsers without a Display P3 canvas.
+ * Colors outside sRGB clip, as they would if the browser converted them.
+ */
+export function p3ToSrgb8<T extends Uint8ClampedArray>(data: T): T {
+  if (!encodeTable) {
+    encodeTable = new Uint8ClampedArray(ENCODE_STEPS + 1)
+    for (let i = 0; i <= ENCODE_STEPS; i++) encodeTable[i] = Math.round(encode(i / ENCODE_STEPS) * 255)
+  }
+  const enc = encodeTable
+  const [m0, m1, m2] = P3_TO_SRGB
+  const idx = (v: number) => (v <= 0 ? 0 : v >= 1 ? ENCODE_STEPS : Math.round(v * ENCODE_STEPS))
+  for (let i = 0; i < data.length; i += 4) {
+    const r = LINEAR_8BIT[data[i]]
+    const g = LINEAR_8BIT[data[i + 1]]
+    const b = LINEAR_8BIT[data[i + 2]]
+    data[i] = enc[idx(m0[0] * r + m0[1] * g + m0[2] * b)]
+    data[i + 1] = enc[idx(m1[0] * r + m1[1] * g + m1[2] * b)]
+    data[i + 2] = enc[idx(m2[0] * r + m2[1] * g + m2[2] * b)]
+  }
+  return data
+}
+
+/**
+ * Pixels decoded here, on a canvas tagged with their own color space, so drawing them shows the
+ * right colors and reading them back gives the stored values.
+ */
+function canvasFromPixels(px: DecodedPixels, space: WorkingSpace): HTMLCanvasElement {
+  const target = canvasSupports(space) ? space : 'srgb'
+  const c = document.createElement('canvas')
+  c.width = px.width
+  c.height = px.height
+  const ctx = c.getContext('2d', { colorSpace: target })
+  if (!ctx) throw new Error('This browser has no canvas.')
+  const data = space === 'display-p3' && target === 'srgb' ? p3ToSrgb8(px.data) : px.data
+  ctx.putImageData(new ImageData(data, px.width, px.height, { colorSpace: target }), 0, 0)
+  return c
+}
+
+/**
+ * Decode a photo. The browser does it when it can; HEIC photos it can't open (everywhere but
+ * Safari) are decoded here instead. `space` is the photo's own color space, from its profile.
+ */
+export async function loadImage(blob: Blob, hint: { heic?: boolean; space?: WorkingSpace } = {}): Promise<LoadedImage> {
+  try {
+    return await loadNative(blob)
+  } catch (e) {
+    if (!hint.heic) throw e
+  }
+  const { decodeHeic } = await import('./heic')
+  const canvas = canvasFromPixels(await decodeHeic(blob), hint.space ?? 'srgb')
+  return {
+    source: canvas,
+    width: canvas.width,
+    height: canvas.height,
+    release: () => {
+      canvas.width = 0
+      canvas.height = 0
+    },
+  }
 }
 
 export function releaseImage(image: LoadedImage): void {
-  URL.revokeObjectURL(image.url)
+  image.release()
 }
 
 /** Copy a rectangle of pixels 1:1 out of the photo, as values in `space`. */
@@ -109,7 +187,7 @@ export function readRegion(image: LoadedImage, rect: Rect, space: WorkingSpace):
   c.height = h
   const ctx = c.getContext('2d', { colorSpace: space, willReadFrequently: true })
   if (!ctx) throw new Error('This browser has no canvas to read pixels with.')
-  ctx.drawImage(image.img, x0, y0, w, h, 0, 0, w, h)
+  ctx.drawImage(image.source, x0, y0, w, h, 0, 0, w, h)
   const id = ctx.getImageData(0, 0, w, h, { colorSpace: space })
   return { data: id.data, width: w, height: h, x0, y0, space }
 }
@@ -124,7 +202,7 @@ export async function makeThumbnail(image: LoadedImage, maxSide = 320): Promise<
   const ctx = c.getContext('2d')
   if (!ctx) throw new Error('This browser has no canvas.')
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(image.img, 0, 0, w, h)
+  ctx.drawImage(image.source, 0, 0, w, h)
   // toDataURL rather than toBlob: browsers hold toBlob's callback to about once a second while
   // the tab is in the background, which made a batch upload crawl if you switched tabs.
   const url = c.toDataURL('image/jpeg', 0.85)

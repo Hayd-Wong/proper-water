@@ -55,17 +55,19 @@ export async function addPhotos(
         res.duplicates.push({ name: file.name, kind: existing.kind })
         continue
       }
-      const blob = new Blob([buf], { type: file.type || 'image/jpeg' })
+      const heic = isHeic(file)
+      const blob = new Blob([buf], { type: file.type || (heic ? 'image/heic' : 'image/jpeg') })
+      const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, HEADER_BYTES))
+      const sourceSpace = detectSourceSpace(head)
       let image
       try {
-        image = await loadImage(blob)
-      } catch {
-        throw new Error(isHeic(file) ? "this browser can't open HEIC photos; Safari can, or export them as JPEG" : "this browser couldn't open it")
+        image = await loadImage(blob, { heic, space: sourceSpace })
+      } catch (e) {
+        throw new Error(heic ? `couldn't decode this HEIC photo (${e instanceof Error ? e.message : String(e)})` : "this browser couldn't open it")
       }
       try {
-        const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, HEADER_BYTES))
         // JPEG metadata always comes before the image data; HEIC can keep it further in.
-        const exif = readExifTime(head) ?? (isHeic(file) ? readExifTime(new Uint8Array(buf)) : null)
+        const exif = readExifTime(head) ?? (heic ? readExifTime(new Uint8Array(buf)) : null)
         const taken = takenAtFor(exif, file.lastModified)
         const row: PhotoRow = {
           id,
@@ -77,7 +79,7 @@ export async function addPhotos(
           addedAt: new Date().toISOString(),
           width: image.width,
           height: image.height,
-          sourceSpace: detectSourceSpace(head),
+          sourceSpace,
           blob,
           thumb: await makeThumbnail(image),
           edges: null,

@@ -2,6 +2,9 @@
 
 import type { Vec3, WorkingSpace } from '../color/spaces'
 
+/** Which white bands a block's white came from. */
+export type WhiteFrom = 'both' | 'above' | 'below'
+
 /**
  * Why a block sample may be unreliable.
  *   edge           more than 30° around the curve of the bottle
@@ -9,7 +12,7 @@ import type { Vec3, WorkingSpace } from '../color/spaces'
  *   uneven         the sampled pixels vary a lot (printed text, an outline, glare)
  *   clipped        many pixels have a channel at 0 or 255, so true color is lost
  *   white-few      too little white label found around the block
- *   white-uneven   the white around the block varies a lot
+ *   white-uneven   the white around the block varies from place to place (shadow, printing)
  *   white-dark     the "white" came out darker than the block itself
  *   gamut-fallback a Display P3 photo had to be read as sRGB (browser can't read P3)
  */
@@ -55,8 +58,10 @@ export interface BlockSample {
   /** Fraction of sample pixels with a channel at 0–4 or 251–255. */
   clipped: number
   whitePixels: number
-  /** RMS ΔE76 of the white pixels used, about their mean. */
+  /** How uneven the white is: RMS ΔE76 of small areas of it about the overall white. */
   whiteSpread: number
+  /** Which white bands were used: both, or only one when the other had something printed in it. */
+  whiteFrom?: WhiteFrom
   /** Degrees around the bottle from the line of sight; null when the edges weren't set. */
   theta: number | null
   warnings: BlockWarning[]

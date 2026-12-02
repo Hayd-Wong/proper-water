@@ -103,7 +103,7 @@ export function BottleViewer(props: Props) {
     const img = p.image
     ctx.imageSmoothingEnabled = s < 3
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img.img, ox, oy, img.width * s, img.height * s)
+    ctx.drawImage(img.source, ox, oy, img.width * s, img.height * s)
     const m: Mapper = { x: (v) => ox + v * s, y: (v) => oy + v * s }
     const top = m.y(0)
     const bottom = m.y(img.height)

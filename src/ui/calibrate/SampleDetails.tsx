@@ -63,7 +63,8 @@ export function SampleDetails({
             <dd>{Math.round(s.clipped * 100)}%</dd>
             <dt>White</dt>
             <dd>
-              {s.whitePixels} px, spread ΔE {s.whiteSpread.toFixed(1)}
+              {s.whitePixels} px, unevenness ΔE {s.whiteSpread.toFixed(1)}
+              {s.whiteFrom && s.whiteFrom !== 'both' ? ` (${s.whiteFrom} only: the other side has printing in it)` : ''}
             </dd>
             <dt>Read as</dt>
             <dd>{s.space === 'display-p3' ? 'Display P3' : 'sRGB'}</dd>

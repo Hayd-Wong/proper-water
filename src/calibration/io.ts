@@ -51,6 +51,7 @@ function sample(s: unknown, where: string): BlockSample {
     clipped: num(s.clipped, `${where} clipped`),
     whitePixels: num(s.whitePixels, `${where} whitePixels`),
     whiteSpread: isNum(s.whiteSpread) ? s.whiteSpread : NaN,
+    whiteFrom: s.whiteFrom === 'above' || s.whiteFrom === 'below' ? s.whiteFrom : 'both',
     theta: isNum(s.theta) ? s.theta : null,
     warnings,
     photoId: str(s.photoId, ''),

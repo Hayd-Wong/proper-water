@@ -18,6 +18,12 @@ export interface SceneOptions {
   textInBands?: number
   cosTheta?: number
   space?: WorkingSpace
+  /** Reflectance of everything below the block row (e.g. the label's blue band under the last row). */
+  below?: Vec3
+  /** A tint over the right-hand share `cover` of the white band below the block. */
+  tintBelow?: { refl: Vec3; cover: number }
+  /** Pseudo-random per-pixel noise, ± this many 8-bit levels, as in a full-resolution photo. */
+  noise?: number
 }
 
 const to8 = (c: number) => Math.max(0, Math.min(255, Math.round(encode(c) * 255)))
@@ -45,13 +51,18 @@ export function scene(o: SceneOptions): { region: PixelRegion; g: BlockGeometry 
       else if (Math.abs(dx) >= 0.65 && Math.abs(dy) < 0.5) refl = neighbour
       const inSample = Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25
       const inBands = Math.abs(dx) < 0.5 && Math.abs(dy) >= 0.6 && Math.abs(dy) < 0.95
+      if (o.below && dy >= 0.5) refl = o.below
+      if (o.tintBelow && Math.abs(dx) < 0.5 && dy >= 0.6 && dx + 0.5 > 1 - o.tintBelow.cover) refl = o.tintBelow.refl
       const textFrac = inSample ? (o.textInBlock ?? 0) : inBands ? (o.textInBands ?? 0) : 0
       // Low-discrepancy scatter: pixel k is "text" when frac(k·φ) < textFrac.
       if (textFrac > 0 && ((textCount++ * 0.6180339887) % 1) < textFrac) refl = [0.03, 0.03, 0.03]
       const i = (py * size + px) * 4
-      data[i] = to8(refl[0] * o.light[0])
-      data[i + 1] = to8(refl[1] * o.light[1])
-      data[i + 2] = to8(refl[2] * o.light[2])
+      for (let c = 0; c < 3; c++) {
+        // Deterministic noise: a hash of the pixel and channel, mapped to ± noise levels.
+        const h = Math.sin((py * 7919 + px * 104729 + c * 31337) * 12.9898) * 43758.5453
+        const jitter = o.noise ? Math.round((h - Math.floor(h) - 0.5) * 2 * o.noise) : 0
+        data[i + c] = Math.max(0, Math.min(255, to8(refl[c] * o.light[c]) + jitter))
+      }
       data[i + 3] = 255
     }
   }
@@ -73,6 +84,7 @@ export function fakeSample(value: number, lab: [number, number, number]): BlockS
     clipped: 0,
     whitePixels: 300,
     whiteSpread: 1.2,
+    whiteFrom: 'both',
     theta: 12,
     warnings: [],
     photoId: 'abc',

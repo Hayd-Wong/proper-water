@@ -8,9 +8,11 @@ import {
   pixelOffsets,
   readBounds,
   sampleRect,
+  WHITE_BAND_MAX_SPREAD,
   whiteBands,
   whiteIsLabel,
   whiteSaturation,
+  whiteStats,
   type PixelRegion,
 } from '../../src/calibration/sample'
 import { RGB_TO_XYZ, labToXyz } from '../../src/color/spaces'
@@ -166,5 +168,42 @@ describe('warnings', () => {
   it('notes a P3 photo read as sRGB', () => {
     const { region, g } = scene({ B: 30, block: ORANGE, light: [0.8, 0.8, 0.8] })
     expect(blockWarnings(measureBlock(region, g), 0, { spaceFallback: true })).toContain('gamut-fallback')
+  })
+})
+
+
+describe('white bands', () => {
+  const light: Vec3 = [0.8, 0.8, 0.8]
+
+  it('uses both bands when they agree, and pixel noise alone is not "uneven"', () => {
+    const { region, g } = scene({ B: 60, block: ORANGE, light, noise: 12 })
+    const m = measureBlock(region, g)
+    expect(m.white.from).toBe('both')
+    expect(m.white.spread).toBeLessThan(1.5)
+    expect(blockWarnings(m, 0)).not.toContain('white-uneven')
+    expect(deltaE76(m.lab, truth)).toBeLessThan(1)
+  })
+
+  it('leaves out a band with something dark in it, like the blue band under the last row', () => {
+    const { region, g } = scene({ B: 40, block: ORANGE, light, below: [0.05, 0.1, 0.35] })
+    const m = measureBlock(region, g)
+    expect(m.white.from).toBe('above')
+    expect(deltaE76(m.lab, truth)).toBeLessThan(0.6)
+  })
+
+  it('ignores a darker tint over most of a band (it is not the paper)', () => {
+    const { region, g } = scene({ B: 40, block: ORANGE, light, tintBelow: { refl: [1, 0.85, 0.65], cover: 0.7 } })
+    expect(deltaE76(measureBlock(region, g).lab, truth)).toBeLessThan(0.6)
+  })
+
+  it('leaves out a band that is as bright as the other but much more uneven', () => {
+    // A yellow tint exactly as bright as the paper over half the lower band: the brightness
+    // window can't separate it, so only the unevenness gives it away.
+    const { region, g } = scene({ B: 40, block: ORANGE, light, tintBelow: { refl: [1.15, 0.97, 0.75], cover: 0.5 } })
+    const [, b] = whiteBands(g)
+    expect(whiteStats(region, [b]).spread).toBeGreaterThan(WHITE_BAND_MAX_SPREAD)
+    const m = measureBlock(region, g)
+    expect(m.white.from).toBe('above')
+    expect(deltaE76(m.lab, truth)).toBeLessThan(0.6)
   })
 })

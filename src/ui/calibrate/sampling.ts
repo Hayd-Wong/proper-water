@@ -49,6 +49,7 @@ export function sampleBlockAt(image: LoadedImage, photo: PhotoRow, value: number
     clipped: m.patch.clipped,
     whitePixels: m.white.used,
     whiteSpread: m.white.spread,
+    whiteFrom: m.white.from,
     theta,
     warnings: blockWarnings(m, theta, { spaceFallback: space !== photo.sourceSpace }),
     photoId: photo.id,

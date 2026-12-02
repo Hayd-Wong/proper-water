@@ -21,6 +21,8 @@ test-photos/
 *.DNG
 *.tif
 *.tiff
+# The one exception: a tiny synthetic test image (color patches, not a photo).
+!tests/fixtures/patches-p3.heic
 
 # Local tool settings
 .claude/

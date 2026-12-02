@@ -12,9 +12,9 @@ pad detection, color matching, results and export, then deployment to GitHub Pag
 
 ## Calibrating the chart
 
-1. **Calibrate** tab → **Add bottle photos**. Use the original photo files from the phone. Copies
-   sent through chat apps are converted to sRGB and lose the saturated yellows and oranges; the
-   app flags such blocks as "clipped".
+1. **Calibrate** tab → **Add bottle photos**. Use the original photo files from the phone (JPEG
+   or HEIC, the iPhone default). Copies sent through chat apps are converted to sRGB and lose the
+   saturated yellows and oranges; the app flags such blocks as "clipped".
 2. Click the bottle's left edge, then its right edge. The photo is shaded wherever the label turns
    more than 30° away from the camera. Blocks sampled there get a warning, so sample each block
    from the photo where it faces the camera.
@@ -50,9 +50,12 @@ clears the selected block, `E` sets edges, `F` fits the photo.
 - **Sample.** The middle 50 % of the block, narrowed by cos θ on the curved bottle. Each pixel is
   decoded to linear light. The 75 % of pixels closest to the median color are kept, which drops
   printed text and glare, and averaged.
-- **White.** The label directly above and below the block: the pixels between the 60th and 97th
-  luminance percentile. Because the white is measured right next to the block, it shares the
-  block's curvature shading and the light's falloff.
+- **White.** The label directly above and below the block. In each band the app finds the
+  paper's own level (a window centred on it, so printed text, glare and pixel noise don't bias
+  it) and averages those pixels. If one band is clearly darker or more uneven than the other
+  (the next row's printing, the blue band under the last row), only the other is used. Because
+  the white is measured right next to the block, it shares the block's curvature shading and
+  the light's falloff.
 - **Correction.** A Bradford chromatic adaptation maps that white to D65 (L\* = 100), which
   cancels exposure and color cast. The answer is the same whether the phone stored the photo as
   sRGB or Display P3.
@@ -61,6 +64,12 @@ clears the selected block, `E` sets edges, `F` fits the photo.
 
 iPhone photos are Display P3. The app reads them in P3 (Chrome and Safari can), so "clipped" means
 the camera itself clipped.
+
+**HEIC photos.** Only Safari opens HEIC itself. In other browsers the app decodes HEIC with
+[libheif](https://github.com/strukturag/libheif) compiled to WebAssembly
+([libheif-js](https://github.com/catdad-experiments/libheif-js), LGPL-3.0), in a background
+worker that only downloads (0.7 MB compressed) the first time a HEIC photo is added. It returns
+the pixels as stored, in Display P3, and takes about a second per 24-megapixel photo.
 
 ## Development
 
