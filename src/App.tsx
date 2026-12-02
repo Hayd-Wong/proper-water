@@ -1,5 +1,6 @@
 import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router'
 import { CalibratePage } from './ui/pages/CalibratePage'
+import { PadsPage } from './ui/pages/PadsPage'
 import { StripsPage } from './ui/pages/StripsPage'
 
 function Header() {
@@ -32,6 +33,7 @@ export default function App() {
       <main>
         <Routes>
           <Route path="/strips" element={<StripsPage />} />
+          <Route path="/strips/:id" element={<PadsPage />} />
           <Route path="/calibrate" element={<CalibratePage />} />
           <Route path="*" element={<Navigate to="/strips" replace />} />
         </Routes>

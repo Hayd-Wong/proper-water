@@ -1,6 +1,7 @@
 /** The label editor for the selected strip photos. Every change applies to all of them at once. */
 
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { labelPhotos, resetTestDays, setStripNumbers } from '../../db/appdb'
 import type { PhotoRow } from '../../db/db'
 import {
@@ -118,11 +119,16 @@ export function LabelPanel({
                   }`
                 : ''}
             </span>
-            {previewUrl && (
-              <a className="small" href={previewUrl} target="_blank" rel="noreferrer">
-                Open full size
-              </a>
-            )}
+            <span className="button-row">
+              <Link className="button small" to={`/strips/${preview.id}`}>
+                Check pads
+              </Link>
+              {previewUrl && (
+                <a className="small" href={previewUrl} target="_blank" rel="noreferrer">
+                  Open full size
+                </a>
+              )}
+            </span>
           </figcaption>
         </figure>
       )}

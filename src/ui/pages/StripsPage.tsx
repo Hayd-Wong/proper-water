@@ -6,10 +6,10 @@
 
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { progress, reconcile } from '../../calibration/calibration'
-import { addPhotos, db, readFountains, removePhotos } from '../../db/appdb'
-import { CURRENT_CALIBRATION, type PhotoRow } from '../../db/db'
+import { addPhotos, db, findMissingPads, readFountains, removePhotos } from '../../db/appdb'
+import { CURRENT_CALIBRATION, type PadRecord, type PhotoRow } from '../../db/db'
 import {
   DEFAULT_FOUNTAINS,
   SAMPLE_TYPE_NAME,
@@ -32,11 +32,19 @@ import { DropZone, Toast, addResultNotice, useNotice } from '../components'
 import { useStoredState } from '../hooks'
 import { FountainEditor } from '../strips/FountainEditor'
 import { LabelPanel } from '../strips/LabelPanel'
-import { StripCard, type CardClick } from '../strips/StripCard'
+import { StripCard, type CardClick, type PadStatus } from '../strips/StripCard'
 import { thumbUrl, useReleaseRemovedThumbs } from '../thumbs'
 
 const EMPTY_PHOTOS: PhotoRow[] = []
 const EMPTY_LABELS: StripLabels[] = []
+const EMPTY_PADS: PadRecord[] = []
+/** Below this share of shadow lines lining up, a detection is worth checking by eye. */
+const PADS_FIT_OK = 0.6
+
+function padStatusOf(r: PadRecord): PadStatus {
+  if (r.edited) return 'ok'
+  return r.detection && r.detection.fit >= PADS_FIT_OK ? 'ok' : 'check'
+}
 const START_FOUNTAINS = DEFAULT_FOUNTAINS as Fountain[]
 
 type View = 'all' | 'grouped'
@@ -53,6 +61,8 @@ function groupTitle(g: StripGroup, fountains: readonly Fountain[]): string {
 export function StripsPage() {
   const photos = useLiveQuery(() => db.photos.where('kind').equals('strip').toArray(), [], EMPTY_PHOTOS)
   const labelRows = useLiveQuery(() => db.labels.toArray(), [], EMPTY_LABELS)
+  const padRows = useLiveQuery(() => db.pads.toArray(), [], EMPTY_PADS)
+  const navigate = useNavigate()
   const fountains = useLiveQuery(() => readFountains(), [], START_FOUNTAINS)
   const chartBlocks = useLiveQuery(
     async () => {
@@ -110,6 +120,19 @@ export function StripsPage() {
     return m
   }, [items])
   const storedMB = photos.reduce((s, p) => s + p.size, 0) / 1048576
+  const padStatus = useMemo(() => new Map(padRows.map((r) => [r.id, padStatusOf(r)])), [padRows])
+  const missingPads = photos.filter((p) => !padStatus.has(p.id)).length
+  const openPads = useCallback((id: string) => navigate(`/strips/${id}`), [navigate])
+
+  const findPads = async () => {
+    setNotice({ kind: 'info', text: `Finding pads: 0 of ${missingPads}…`, sticky: true })
+    const res = await findMissingPads((done, total) => setNotice({ kind: 'info', text: `Finding pads: ${done} of ${total}…`, sticky: true }))
+    setNotice(
+      res.failed.length
+        ? { kind: 'error', text: `Found pads in ${res.found} photo${res.found === 1 ? '' : 's'}; couldn't in ${res.failed.join(', ')}.` }
+        : { kind: 'info', text: `Found pads in ${res.found} photo${res.found === 1 ? '' : 's'}.` },
+    )
+  }
 
   const preview =
     (previewId && selection.ids.has(previewId) ? photoById.get(previewId) : undefined) ??
@@ -166,8 +189,10 @@ export function StripsPage() {
       selected={selection.ids.has(i.id)}
       conflict={conflicts.has(i.id)}
       shots={shots.get(i.id) ?? 1}
+      pads={padStatus.get(i.id) ?? 'none'}
       grouped={view === 'grouped'}
       onClick={onCardClick}
+      onOpen={openPads}
     />
   )
 
@@ -220,6 +245,11 @@ export function StripsPage() {
                   <input type="checkbox" checked={byDay} onChange={(e) => setByDay(e.target.checked)} />
                   Split by day
                 </label>
+              )}
+              {missingPads > 0 && (
+                <button type="button" className="small" onClick={() => void findPads()} title="Photos added before pad detection existed">
+                  Find pads ({missingPads})
+                </button>
               )}
               <span className="spacer" />
               <span className="muted small">Select</span>

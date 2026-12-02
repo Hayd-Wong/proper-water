@@ -7,8 +7,8 @@ the chart by CIELAB color difference.
 Everything runs in the browser. Photos and results are saved in the browser's own storage
 (IndexedDB) and are never uploaded anywhere. To share with the group, export a JSON file.
 
-**Status:** steps 1 and 2 of 6 are built: chart calibration, and strip upload and labeling. Next:
-pad detection, color matching, results and export, then deployment to GitHub Pages.
+**Status:** steps 1–3 of 6 are built: chart calibration, strip upload and labeling, and pad
+detection. Next: color matching, results and export, then deployment to GitHub Pages.
 
 ## Calibrating the chart
 
@@ -46,6 +46,28 @@ clears the selected block, `E` sets edges, `F` fits the photo.
    on every photo of that fountain. Renaming a code relabels its photos; deleting one clears it.
 6. **By fountain** groups the photos by fountain and sample, optionally split by day. Photos still
    missing a fountain, sample or day are listed first under "Needs labels".
+
+## Checking the pads
+
+When strip photos are added, the app finds the strip and its 16 pads and measures them. For
+photos added before that existed, use **Find pads** on the Strips page. A card shows "pads ✓", or
+"check pads" when the detector wasn't sure.
+
+- Open a photo's pads with **Check pads** in the label panel, or double-click the photo.
+- Drag the round handle on pad 1 or pad 16 to move that end of the row; the pads between follow.
+  Drag any other part of a pad, or select it and use the arrow keys, to nudge just that pad.
+  **Flip order** if pad 1 is at the other end, **Detect again** or **Reset to detected** to undo.
+- Each pad is sampled on its center 60 %, with glare and texture trimmed out. Pads with pixels at
+  the end of the camera's range are flagged "clipped".
+- **White reference**, best first: white points you click (W), a white paper strip beside the
+  test strip (found automatically), or, failing those, the strip's own plastic between the pads.
+  Wet plastic is a little bluer than paper, so plastic-white readings are approximate. With no
+  white at all, readings are flagged as uncorrected.
+
+How it finds the pads: the strip is a bright line with darker holder on both sides; along it,
+every pad has a dark shadow line under its lower edge, one every 1.44 strip widths. The app fits
+evenly spaced lines to those shadows (so a missing or extra one doesn't matter) and counts 16
+pads up from the rubber band.
 
 ## How the color is measured
 

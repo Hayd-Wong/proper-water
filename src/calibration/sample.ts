@@ -160,7 +160,11 @@ export interface PatchStats {
 
 /** Trimmed mean of a patch: keep the pixels closest (ΔE76) to the per-channel median Lab. */
 export function patchStats(region: PixelRegion, rect: Rect, keep = KEEP_FRACTION): PatchStats {
-  const offs = pixelOffsets(region, rect)
+  return patchStatsAt(region, pixelOffsets(region, rect), keep)
+}
+
+/** patchStats over any set of pixels (byte offsets into region.data). */
+export function patchStatsAt(region: PixelRegion, offs: readonly number[], keep = KEEP_FRACTION): PatchStats {
   const n = offs.length
   if (n === 0) throw new Error('The sample area has no pixels: it is outside the photo or too narrow to sample.')
   const d = region.data
@@ -219,6 +223,8 @@ export interface WhiteStats {
   spread: number
   luminance: number
   from: WhiteFrom
+  /** Share of the white pixels used with a channel at 251–255: the white itself is overexposed. */
+  clipped: number
 }
 
 /** Each band is split into this grid of areas to measure how even the white is. */
@@ -283,14 +289,24 @@ export function whiteStats(region: PixelRegion, rects: Rect[], from: WhiteFrom =
       cell.push((ri * rows + cy) * cols + cx)
     }
   })
+  return whiteStatsAt(region, offs, cell, rects.length * rows * cols, from)
+}
+
+/**
+ * whiteStats over any set of pixels (byte offsets into region.data), each tagged with the small
+ * area (cell, 0 to nCells − 1) it belongs to for measuring unevenness.
+ */
+export function whiteStatsAt(region: PixelRegion, offs: readonly number[], cell: readonly number[], nCells: number, from: WhiteFrom = 'both'): WhiteStats {
   const n = offs.length
-  const none: WhiteStats = { linear: [NaN, NaN, NaN], pixels: n, used: 0, spread: NaN, luminance: NaN, from }
+  const none: WhiteStats = { linear: [NaN, NaN, NaN], pixels: n, used: 0, spread: NaN, luminance: NaN, from, clipped: 0 }
   if (n === 0) return none
   const d = region.data
   const lin = new Float64Array(n * 3)
   const Y = new Float64Array(n)
+  const high = new Uint8Array(n)
   for (let k = 0; k < n; k++) {
     const o = offs[k]
+    if (d[o] >= 251 || d[o + 1] >= 251 || d[o + 2] >= 251) high[k] = 1
     const rgb: Vec3 = [LINEAR_8BIT[d[o]], LINEAR_8BIT[d[o + 1]], LINEAR_8BIT[d[o + 2]]]
     lin[3 * k] = rgb[0]
     lin[3 * k + 1] = rgb[1]
@@ -298,15 +314,16 @@ export function whiteStats(region: PixelRegion, rects: Rect[], from: WhiteFrom =
     Y[k] = luminance(rgb, region.space)
   }
   const [lo, hi] = paperWindow(Y)
-  const nCells = rects.length * rows * cols
   const cellSum = new Float64Array(nCells * 3)
   const cellCount = new Uint32Array(nCells)
   let sr = 0
   let sg = 0
   let sb = 0
   let used = 0
+  let clipped = 0
   for (let k = 0; k < n; k++) {
     if (Y[k] < lo || Y[k] > hi) continue
+    clipped += high[k]
     sr += lin[3 * k]
     sg += lin[3 * k + 1]
     sb += lin[3 * k + 2]
@@ -328,7 +345,7 @@ export function whiteStats(region: PixelRegion, rects: Rect[], from: WhiteFrom =
     ss += deltaE76(linearToLab([cellSum[3 * c] / m, cellSum[3 * c + 1] / m, cellSum[3 * c + 2] / m], region.space), labW) ** 2
     cells++
   }
-  return { linear, pixels: n, used, spread: cells ? Math.sqrt(ss / cells) : 0, luminance: luminance(linear, region.space), from }
+  return { linear, pixels: n, used, spread: cells ? Math.sqrt(ss / cells) : 0, luminance: luminance(linear, region.space), from, clipped: clipped / used }
 }
 
 /**
@@ -338,14 +355,20 @@ export function whiteStats(region: PixelRegion, rects: Rect[], from: WhiteFrom =
  */
 export function blockWhite(region: PixelRegion, g: BlockGeometry): WhiteStats {
   const [a, b] = whiteBands(g)
-  const above = whiteStats(region, [a], 'above')
-  const below = whiteStats(region, [b], 'below')
+  return chooseWhite(whiteStats(region, [a], 'above'), whiteStats(region, [b], 'below'), () => whiteStats(region, [a, b], 'both'))
+}
+
+/**
+ * Given the white measured above and below something, the one to use: both together (from
+ * `both()`), unless one is clearly darker or much more uneven than the other (see blockWhite).
+ */
+export function chooseWhite(above: WhiteStats, below: WhiteStats, both: () => WhiteStats): WhiteStats {
   if (above.used === 0 || below.used === 0) return above.used ? above : below.used ? below : { ...above, from: 'both' }
   const darker = Math.min(above.luminance, below.luminance) / Math.max(above.luminance, below.luminance)
   if (darker < WHITE_BANDS_AGREE) return above.luminance > below.luminance ? above : below
   const [even, uneven] = above.spread <= below.spread ? [above, below] : [below, above]
   if (uneven.spread > WHITE_BAND_MAX_SPREAD && uneven.spread > 2 * even.spread) return even
-  return whiteStats(region, [a, b], 'both')
+  return both()
 }
 
 export interface BlockMeasurement {

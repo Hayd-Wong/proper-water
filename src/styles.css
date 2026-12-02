@@ -313,3 +313,24 @@ button.link { min-height: 0; padding: 0; border: none; background: none; color: 
   .fountain-row { grid-template-columns: 4.5rem minmax(0, 1fr) auto; }
   .fountain-row > :nth-child(3), .fountain-row > :nth-child(4) { display: none; }
 }
+
+/* Pad editor */
+.pads-title { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.pads-title h1 { margin: 0; }
+.pad-panel .card-head h2 { margin: 0; }
+.pad-white { border-top: 1px solid var(--line); margin-top: 0.75rem; padding-top: 0.6rem; }
+.pad-white p { margin: 0.25rem 0 0.4rem; }
+.pad-list { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pad-row {
+  width: 100%; min-height: 0; padding: 0.25rem 0.4rem; justify-content: flex-start; gap: 0.5rem;
+  border: 1px solid transparent; background: transparent; font-weight: 500; font-size: 0.85rem; text-align: left;
+}
+.pad-row:hover { background: var(--na-bg); }
+.pad-row.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pad-num { width: 1.4rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pad-row .swatch { width: 22px; height: 22px; }
+.pad-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pad-flags { display: flex; gap: 0.25rem; }
+.pad-flag { font-size: 0.7rem; padding: 0.05rem 0.35rem; border-radius: 999px; background: var(--caution-bg); color: var(--caution); font-weight: 700; }
+.strip-pads { font-size: 0.7rem; font-weight: 700; color: var(--go); }
+.strip-pads.check { color: var(--caution); }

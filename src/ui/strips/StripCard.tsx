@@ -10,14 +10,19 @@ export interface CardClick {
   toggle: boolean
 }
 
+/** Pads found and fine, worth a look, or not looked for yet. */
+export type PadStatus = 'ok' | 'check' | 'none'
+
 export const StripCard = memo(function StripCard({
   item,
   thumb,
   selected,
   conflict,
   shots,
+  pads,
   grouped,
   onClick,
+  onOpen,
 }: {
   item: StripItem
   /** Thumbnail URL. */
@@ -26,9 +31,12 @@ export const StripCard = memo(function StripCard({
   conflict: boolean
   /** How many photos show this photo's strip. */
   shots: number
+  pads: PadStatus
   /** In the grouped view the group header already says the fountain and sample type. */
   grouped: boolean
   onClick: (c: CardClick) => void
+  /** Open the pad editor (double-click). */
+  onOpen: (id: string) => void
 }) {
   const l = item.labels
   const missing = needsLabels(l)
@@ -47,6 +55,7 @@ export const StripCard = memo(function StripCard({
         type="button"
         className="strip-pick"
         onClick={(e) => click(e, false)}
+        onDoubleClick={() => onOpen(item.id)}
         aria-pressed={selected}
         title={`${item.name}${item.fileDated ? ' (time from the file date)' : ''}`}
       >
@@ -56,6 +65,7 @@ export const StripCard = memo(function StripCard({
           <span className="strip-num">{l.strip === null ? 'no #' : `#${l.strip}`}</span>
         </span>
         <span className="strip-when">{when}</span>
+        {pads !== 'none' && <span className={`strip-pads ${pads}`}>{pads === 'ok' ? 'pads ✓' : 'check pads'}</span>}
       </button>
       <span
         role="checkbox"

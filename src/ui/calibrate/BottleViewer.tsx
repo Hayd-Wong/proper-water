@@ -306,7 +306,11 @@ export function BottleViewer(props: Props) {
         style={{ width: size.w, height: size.h }}
         onPointerDown={(e) => {
           if (e.button !== 0 && e.button !== 1) return
-          e.currentTarget.setPointerCapture(e.pointerId)
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId)
+          } catch {
+            // The pointer was already gone (e.g. a cancelled touch); dragging still works inside the canvas.
+          }
           const p = local(e)
           // A tap has no hover before it, so show the guide where the finger lands.
           hover.current = { x: p.x, y: p.y }

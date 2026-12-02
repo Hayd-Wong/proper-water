@@ -6,7 +6,8 @@ import { detectSourceSpace, isHeic, isImageFile, loadImage, makeThumbnail, relea
 import { readExifTime } from '../strips/exif'
 import { DEFAULT_FOUNTAINS, emptyLabels, fountainCodeError, type Fountain, type LabelPatch, type StripLabels } from '../strips/labels'
 import { dayOf, takenAtFor } from '../strips/time'
-import { CURRENT_CALIBRATION, FOUNTAINS_KEY, ProperWaterDB, type PhotoKind, type PhotoRow } from './db'
+import { analyzeStrip } from '../strips/analyze'
+import { CURRENT_CALIBRATION, FOUNTAINS_KEY, ProperWaterDB, type PadRecord, type PhotoKind, type PhotoRow } from './db'
 
 export const db = new ProperWaterDB()
 
@@ -34,7 +35,8 @@ const HEADER_BYTES = 1 << 19
 /**
  * Add photo files: skip ones already added (same SHA-256), decode each once to check it opens
  * and make a thumbnail, read the color space and capture time, and give strip photos a labels
- * row whose test day is the day they were taken.
+ * row whose test day is the day they were taken. While a strip photo is decoded anyway, its pads
+ * are found and measured too.
  */
 export async function addPhotos(
   files: File[],
@@ -86,9 +88,11 @@ export async function addPhotos(
           blockSize: kind === 'bottle' ? Math.max(8, Math.round(image.height * BLOCK_FRACTION_OF_HEIGHT)) : null,
           taken,
         }
-        await db.transaction('rw', db.photos, db.labels, async () => {
+        const pads = kind === 'strip' ? padRecordFor(id, image, sourceSpace) : null
+        await db.transaction('rw', db.photos, db.labels, db.pads, async () => {
           await db.photos.put(row)
           if (kind === 'strip') await db.labels.put(emptyLabels(id, dayOf(taken.local)))
+          if (pads) await db.pads.put(pads)
         })
         res.added.push(row)
       } finally {
@@ -103,15 +107,60 @@ export async function addPhotos(
   return res
 }
 
+/** Detect and measure a strip photo's pads; null if that fails (the photo can still be added). */
+function padRecordFor(id: string, image: Parameters<typeof analyzeStrip>[0], space: PhotoRow['sourceSpace']): PadRecord | null {
+  try {
+    const a = analyzeStrip(image, space)
+    return { id, ladder: a.ladder, nudges: [], whitePoints: [], detection: a.detection, edited: false, readings: a.readings, updatedAt: new Date().toISOString() }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Find and measure the pads of strip photos that have no pad record yet (added before pad
+ * detection existed, or where it failed). Decodes each photo, so this takes a second or so each.
+ */
+export async function findMissingPads(onProgress?: (done: number, total: number) => void): Promise<{ found: number; failed: string[] }> {
+  const photos = await db.photos.where('kind').equals('strip').toArray()
+  const have = new Set((await db.pads.toArray()).map((p) => p.id))
+  const todo = photos.filter((p) => !have.has(p.id))
+  const failed: string[] = []
+  let found = 0
+  for (const [i, photo] of todo.entries()) {
+    try {
+      const image = await loadImage(photo.blob, { heic: isHeic(photo), space: photo.sourceSpace })
+      try {
+        const rec = padRecordFor(photo.id, image, photo.sourceSpace)
+        if (rec) {
+          await db.pads.put(rec)
+          found++
+        } else failed.push(photo.name)
+      } finally {
+        releaseImage(image)
+      }
+    } catch {
+      failed.push(photo.name)
+    }
+    onProgress?.(i + 1, todo.length)
+  }
+  return { found, failed }
+}
+
+export async function savePads(rec: PadRecord): Promise<void> {
+  await db.pads.put(rec)
+}
+
 export async function updatePhoto(id: string, patch: Partial<Omit<PhotoRow, 'id'>>): Promise<void> {
   await db.photos.update(id, patch)
 }
 
-/** Remove photos and their labels. */
+/** Remove photos with their labels and pads. */
 export async function removePhotos(ids: readonly string[]): Promise<void> {
-  await db.transaction('rw', db.photos, db.labels, async () => {
+  await db.transaction('rw', db.photos, db.labels, db.pads, async () => {
     await db.photos.bulkDelete([...ids])
     await db.labels.bulkDelete([...ids])
+    await db.pads.bulkDelete([...ids])
   })
 }
 

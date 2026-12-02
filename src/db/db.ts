@@ -4,15 +4,17 @@
  * "proper-water" so it stays separate from the launch planner, which shares the
  * hide-in-minion.github.io origin.
  *
- * Labels sit in their own small table keyed by photo id, so labeling a batch never rewrites the
- * photo rows (which hold the original files).
+ * Labels and pad placements sit in their own small tables keyed by photo id, so editing them
+ * never rewrites the photo rows (which hold the original files).
  */
 
 import Dexie, { type EntityTable } from 'dexie'
 import type { BottleEdges } from '../calibration/geometry'
 import type { Calibration } from '../calibration/types'
 import type { WorkingSpace } from '../color/spaces'
+import type { Detection, PadLadder, Pt } from '../strips/detect'
 import type { StripLabels } from '../strips/labels'
+import type { PadReading, WhitePoint } from '../strips/pads'
 import type { TakenAt } from '../strips/time'
 
 export type PhotoKind = 'bottle' | 'strip'
@@ -41,6 +43,24 @@ export interface PhotoRow {
   taken?: TakenAt | null
 }
 
+/** Where a strip photo's pads are and what they read. Keyed by the photo's id. */
+export interface PadRecord {
+  id: string
+  /** The pads as placed now: as detected, or moved by hand. */
+  ladder: PadLadder
+  /** Per-pad nudges on top of the ladder (photo pixels), or null. */
+  nudges: (Pt | null)[]
+  /** White points clicked on the photo. */
+  whitePoints: WhitePoint[]
+  /** What the detector found, for "Reset to detected"; null when it found no strip. */
+  detection: Detection | null
+  /** Moved, nudged, flipped or given white points by hand. */
+  edited: boolean
+  /** Readings for the current placement, pad 1 to 16. */
+  readings: PadReading[]
+  updatedAt: string
+}
+
 export interface CalibrationRecord {
   id: string
   cal: Calibration
@@ -60,6 +80,7 @@ export class ProperWaterDB extends Dexie {
   calibrations!: EntityTable<CalibrationRecord, 'id'>
   settings!: EntityTable<SettingRow, 'key'>
   labels!: EntityTable<StripLabels, 'id'>
+  pads!: EntityTable<PadRecord, 'id'>
 
   constructor(name = 'proper-water') {
     super(name)
@@ -74,6 +95,14 @@ export class ProperWaterDB extends Dexie {
       calibrations: 'id',
       settings: 'key',
       labels: 'id',
+    })
+    // Step 3: where each strip photo's pads are, and their readings.
+    this.version(3).stores({
+      photos: 'id, kind, addedAt',
+      calibrations: 'id',
+      settings: 'key',
+      labels: 'id',
+      pads: 'id',
     })
   }
 }
