@@ -7,9 +7,9 @@ the chart by CIELAB color difference.
 Everything runs in the browser. Photos and results are saved in the browser's own storage
 (IndexedDB) and are never uploaded anywhere. To share with the group, export a JSON file.
 
-**Status:** steps 1–4 of 6 are built: chart calibration, strip upload and labeling, pad
-detection, and reading values off the chart. Next: results and export, then deployment to GitHub
-Pages.
+**Status:** steps 1–5 of 6 are built: chart calibration, strip upload and labeling, pad
+detection, reading values off the chart, and results with CSV and project-file export. Next:
+deployment to GitHub Pages.
 
 ## Calibrating the chart
 
@@ -41,7 +41,7 @@ clears the selected block, `E` sets edges, `F` fits the photo.
 4. **Number them by time taken** numbers the selected strips 1, 2, 3… in the order they were
    taken, separately for each fountain, sample and day, after any numbers already used there.
    Photos taken within 30 s of each other are repeat shots of one strip: they share its number,
-   show a "2 shots" badge, and will be averaged into one reading. Photos with the same number that
+   show a "2 shots" badge, and are averaged into one reading on the Results tab. Photos with the same number that
    weren't taken together get a red "same #" badge, since that's probably a labeling slip.
 5. The **Fountains** list (F1–F6 to start) holds each fountain's building, so the building fills in
    on every photo of that fountain. Renaming a code relabels its photos; deleting one clears it.
@@ -97,6 +97,51 @@ still agreed closely (median ΔE00 0.5–1.1 between the two), so the measuremen
 the offset is systematic. With well-exposed photos (exposure locked about a stop lower, a white
 paper strip beside the test strip), check how the good matches spread and adjust `MATCH_LIMITS` in
 `src/match/match.ts`.
+
+## Results
+
+The **Results** tab shows one reading per strip and the mean ± SD per fountain and sample.
+
+- **A strip** is the photos labeled with the same fountain, sample, test day and strip number:
+  its repeat shots. For each pad the shots' corrected colors are averaged, and the mean color is
+  read off the chart once. If two shots of a pad differ by more than ΔE00 3 (they usually agree
+  within 1), the reading is flagged "repeat shots differ".
+- **By fountain and sample**: mean ± SD (sample SD, n − 1) for each test, with n counting strips,
+  not photos. **Split by day** gives each test day its own column.
+  - Readings that match no chart block are left out of the mean and SD, and counted ("n 2").
+  - Rough, ambiguous, overexposed or uneven readings stay in, and put a dot on the mean.
+  - A red mean is outside the kit's range.
+  - "≥" marks a mean that includes readings at an open top (Copper 10+, Fluoride 100+), so it's
+    a lower bound.
+- **Strips**: every strip's readings. Click one to check its pads. Grey struck-through values
+  matched no block, red ones are outside the kit's range, and a dot means a caveat (hover for
+  it).
+- A photo needs a fountain, sample, day and strip number to be counted. The page lists the photos
+  left out and why: unlabeled, unnumbered, "same #" slips, or no pads found.
+
+**Strips CSV** has one row per strip. Each row starts with fountain, building, sample, test day,
+strip, number of shots and photo names, then each test's reading, match ΔE00 and flags in words.
+Readings are rounded as shown, and "10+" is written as 10 with "at or above the top block".
+
+**Summary CSV** has one row per group and test: strips, n, left out, mean, SD, min, max, whether
+the mean is a lower bound, strips outside the kit range, whether the mean is outside it, the kit
+range ("0 to 3", which Excel won't turn into a date) and strips flagged. Both CSVs are UTF-8 with
+a byte-order mark, so Excel shows ΔE00, H₂S and CO₃ correctly.
+
+## Sharing with your group
+
+**Save project file** (Results tab) writes the labels, pad placements, readings, fountains and
+calibration, with a small thumbnail of each strip photo but not the photos, which stay on your
+computer. **Open project file** adds a file's strips to yours:
+
+- New strips come in as thumbnails ("thumbnail only"). Their readings and results work, but their
+  pads can't be adjusted until the original photo is added here. Adding the same file links it
+  up, since photos are matched by content, not name.
+- If a strip is here already with different labels or pads, it asks whether to take the file's
+  version.
+- Fountains are merged. New codes are added, and a building or note fills in only where yours is
+  empty.
+- The calibration fills an empty one; a different one is replaced only if you say so.
 
 ## How the color is measured
 

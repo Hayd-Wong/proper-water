@@ -343,4 +343,29 @@ button.link { min-height: 0; padding: 0; border: none; background: none; color: 
 .pad-reading { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 0.6rem; }
 .pad-reading-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .strip-pads { font-size: 0.7rem; font-weight: 700; color: var(--go); }
+.strip-nophoto { font-size: 0.7rem; font-weight: 700; color: var(--muted); }
 .strip-pads.check { color: var(--caution); }
+
+/* Results */
+.results-controls { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
+.results .notice ul { margin: 0.35rem 0; padding-left: 1.2rem; }
+.table-wrap { overflow-x: auto; margin: 0 -0.25rem; padding: 0 0.25rem; }
+.results-table { border-collapse: separate; border-spacing: 0; font-size: 0.85rem; min-width: 100%; }
+.results-table th, .results-table td { padding: 0.3rem 0.55rem; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; vertical-align: top; }
+.results-table thead th { font-size: 0.75rem; color: var(--muted); font-weight: 700; vertical-align: bottom; }
+.results-table .row-head { position: sticky; left: 0; z-index: 1; background: var(--card); font-weight: 600; }
+.results-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.results-table .kit { color: var(--muted); font-variant-numeric: tabular-nums; }
+.results-table .col-head { text-align: right; }
+.results-table .col-head span { display: block; }
+.results-table .col-head .code { color: var(--text); font-size: 0.9rem; }
+.results-table .col-head .sub { font-weight: 500; }
+.results-table td.out, .results-table td.out .sd { color: var(--nogo); font-weight: 700; }
+.results-table td.nomatch { color: var(--muted); text-decoration: line-through; }
+.results-table td.empty { color: var(--muted); }
+.results-table .sd { color: var(--muted); }
+.results-table .cell-notes { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.3rem; font-size: 0.7rem; color: var(--muted); font-weight: 600; }
+.flag-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--caution); margin-left: 3px; vertical-align: super; }
+.results-table .group-row th { background: var(--na-bg); font-weight: 700; padding-top: 0.45rem; }
+.results-table .group-row .group-label { position: sticky; left: 0.55rem; }
+.results-table.by-strip th.row-head a { text-decoration: none; font-weight: 700; }

@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { PhotoRow } from '../db/db'
 import { isHeic, loadImage, releaseImage, type LoadedImage } from '../image/decode'
 
-/** The decoded image for a photo row; released when the photo changes. */
-export function usePhotoImage(photo: PhotoRow | undefined): { image: LoadedImage | null; error: string | null } {
+/**
+ * The decoded image for a photo row; released when the photo changes. `missing` when the row has
+ * no original file (a strip from a project file).
+ */
+export function usePhotoImage(photo: PhotoRow | undefined): { image: LoadedImage | null; error: string | null; missing: boolean } {
   const [state, setState] = useState<{ id: string | null; image: LoadedImage | null; error: string | null }>({
     id: null,
     image: null,
@@ -32,7 +35,8 @@ export function usePhotoImage(photo: PhotoRow | undefined): { image: LoadedImage
     }
     // Keyed on the id alone: a photo's blob never changes.
   }, [id])
-  return state.id === id ? { image: state.image, error: state.error } : { image: null, error: null }
+  const missing = !!photo && !blob
+  return state.id === id ? { image: state.image, error: state.error, missing } : { image: null, error: null, missing }
 }
 
 /** An object URL for a photo's original file, kept while the same photo is shown. */

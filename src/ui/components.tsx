@@ -59,11 +59,21 @@ export function DropZone({
 }
 
 /** A button that opens a file picker. */
-export function FileButton({ onFiles, accept, children }: { onFiles: (files: File[]) => void; accept: string; children: ReactNode }) {
+export function FileButton({
+  onFiles,
+  accept,
+  className,
+  children,
+}: {
+  onFiles: (files: File[]) => void
+  accept: string
+  className?: string
+  children: ReactNode
+}) {
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
-      <button type="button" onClick={() => input.current?.click()}>
+      <button type="button" className={className} onClick={() => input.current?.click()}>
         {children}
       </button>
       <input
@@ -138,6 +148,8 @@ export function addResultNotice(res: AddResult, kind: PhotoKind, addedNote = '')
   const parts: string[] = []
   const n = res.added.length
   if (n) parts.push(`Added ${n} photo${n === 1 ? '' : 's'}${addedNote}.`)
+  const linked = res.linked.length
+  if (linked) parts.push(`Linked ${linked} photo${linked === 1 ? '' : 's'} to ${linked === 1 ? 'its strip' : 'their strips'} from a project file.`)
   const same = res.duplicates.filter((d) => d.kind === kind).map((d) => d.name)
   if (same.length) parts.push(`Already added: ${same.join(', ')}.`)
   for (const other of (['bottle', 'strip'] as const).filter((k) => k !== kind)) {

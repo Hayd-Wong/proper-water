@@ -14,6 +14,7 @@ import { labToCss } from '../../color/spaces'
 import { db, readFountains, savePads } from '../../db/appdb'
 import { CURRENT_CALIBRATION, type PadRecord } from '../../db/db'
 import { MATCH_LIMITS, matchPad, type Match, type MatchFlag } from '../../match/match'
+import { FLAG_WORDS } from '../../results/flags'
 import { analyzeStrip, measurePlacement, type Placement } from '../../strips/analyze'
 import { PAD_COUNT, type PadLadder, type Pt } from '../../strips/detect'
 import { DEFAULT_FOUNTAINS, SAMPLE_TYPE_NAME, fountainTitle, type Fountain } from '../../strips/labels'
@@ -52,19 +53,6 @@ const CHIPS: { flag: MatchFlag | 'uneven'; text: string; nogo?: boolean }[] = [
   { flag: 'uneven', text: 'uneven' },
   { flag: 'chart-gap', text: 'chart gap' },
 ]
-
-const FLAG_WORDS: Record<MatchFlag | 'uneven', string> = {
-  'off-chart': 'matches no block',
-  uncertain: 'rough match',
-  unresolved: 'blocks nearly alike',
-  'outside-kit': "outside the kit's range",
-  'chart-gap': 'uncalibrated blocks nearby',
-  'chart-warning': 'chart blocks have warnings',
-  clipped: 'overexposed',
-  uneven: 'uneven color',
-  uncorrected: 'no white reference',
-  'white-plastic': 'white from the plastic',
-}
 
 function padFlags(r: PadReading, m: Match | null): (MatchFlag | 'uneven')[] {
   const out: (MatchFlag | 'uneven')[] = m ? [...m.flags] : r.warnings.includes('clipped') ? ['clipped'] : []
@@ -134,7 +122,7 @@ export function PadsPage() {
   )
   const calRec = useLiveQuery(async () => (await db.calibrations.get(CURRENT_CALIBRATION)) ?? null, [])
   const cal = useMemo(() => (calRec ? reconcile(calRec.cal).cal : null), [calRec])
-  const { image, error: imageError } = usePhotoImage(photo ?? undefined)
+  const { image, error: imageError, missing: photoMissing } = usePhotoImage(photo ?? undefined)
   const [selected, setSelected] = useState<number | null>(null)
   const [selectedWhite, setSelectedWhite] = useState<number | null>(null)
   const [mode, setMode] = useState<'pads' | 'white'>('pads')
@@ -450,7 +438,13 @@ export function PadsPage() {
               apiRef={viewerApi}
             />
           ) : (
-            <div className="viewer viewer-msg">{imageError ? `Couldn't open this photo: ${imageError}` : busy ?? 'Opening photo…'}</div>
+            <div className="viewer viewer-msg">
+              {photoMissing
+                ? `This strip came from a project file, which carries a thumbnail but not the photo. Its readings are kept. To see it and adjust its pads, add the original ${photo?.name ?? 'photo'} on the Strips page.`
+                : imageError
+                  ? `Couldn't open this photo: ${imageError}`
+                  : (busy ?? 'Opening photo…')}
+            </div>
           )}
           <p className="hint">
             Drag the round handle on pad 1 or pad 16 to move that end of the ladder; drag any other part of a pad to nudge just that

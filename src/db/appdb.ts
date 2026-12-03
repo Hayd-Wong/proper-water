@@ -1,8 +1,10 @@
 /** The app's one database and the operations the pages use. */
 
-import { emptyCalibration, reconcile } from '../calibration/calibration'
+import { emptyCalibration, progress, reconcile } from '../calibration/calibration'
 import type { Calibration } from '../calibration/types'
 import { detectSourceSpace, isHeic, isImageFile, loadImage, makeThumbnail, releaseImage, sha256Hex } from '../image/decode'
+import { blobToDataUrl, dataUrlToBlob } from '../lib/dataUrl'
+import { serializeProject, type ProjectContents, type ProjectFile } from '../results/project'
 import { readExifTime } from '../strips/exif'
 import { DEFAULT_FOUNTAINS, emptyLabels, fountainCodeError, type Fountain, type LabelPatch, type StripLabels } from '../strips/labels'
 import { dayOf, takenAtFor } from '../strips/time'
@@ -33,6 +35,8 @@ export async function requestPersistence(): Promise<boolean | null> {
 
 export interface AddResult {
   added: PhotoRow[]
+  /** Originals of strips that came from a project file, now linked to them. */
+  linked: PhotoRow[]
   /** Files already in the app, and which page they were added on. */
   duplicates: { name: string; kind: PhotoKind }[]
   failed: { name: string; reason: string }[]
@@ -54,7 +58,7 @@ export async function addPhotos(
   kind: PhotoKind,
   onProgress?: (done: number, total: number) => void,
 ): Promise<AddResult> {
-  const res: AddResult = { added: [], duplicates: [], failed: [] }
+  const res: AddResult = { added: [], linked: [], duplicates: [], failed: [] }
   for (const [i, file] of files.entries()) {
     try {
       if (!isImageFile(file)) {
@@ -64,7 +68,7 @@ export async function addPhotos(
       const buf = await file.arrayBuffer()
       const id = await sha256Hex(buf)
       const existing = await db.photos.get(id)
-      if (existing) {
+      if (existing?.blob) {
         res.duplicates.push({ name: file.name, kind: existing.kind })
         continue
       }
@@ -98,6 +102,17 @@ export async function addPhotos(
           edges: null,
           blockSize: kind === 'bottle' ? Math.max(8, Math.round(image.height * BLOCK_FRACTION_OF_HEIGHT)) : null,
           taken,
+        }
+        if (existing) {
+          // A strip from a project file: give it its photo, keeping its labels and pads.
+          const linked: PhotoRow = { ...existing, blob, type: row.type, width: row.width, height: row.height, sourceSpace, thumb: row.thumb }
+          const pads = (await db.pads.get(id)) ? null : padRecordFor(id, image, sourceSpace)
+          await db.transaction('rw', db.photos, db.pads, async () => {
+            await db.photos.put(linked)
+            if (pads) await db.pads.put(pads)
+          })
+          res.linked.push(linked)
+          continue
         }
         const pads = kind === 'strip' ? padRecordFor(id, image, sourceSpace) : null
         await db.transaction('rw', db.photos, db.labels, db.pads, async () => {
@@ -135,12 +150,12 @@ function padRecordFor(id: string, image: Parameters<typeof analyzeStrip>[0], spa
 export async function findMissingPads(onProgress?: (done: number, total: number) => void): Promise<{ found: number; failed: string[] }> {
   const photos = await db.photos.where('kind').equals('strip').toArray()
   const have = new Set((await db.pads.toArray()).map((p) => p.id))
-  const todo = photos.filter((p) => !have.has(p.id))
+  const todo = photos.filter((p) => !have.has(p.id) && p.blob)
   const failed: string[] = []
   let found = 0
   for (const [i, photo] of todo.entries()) {
     try {
-      const image = await loadImage(photo.blob, { heic: isHeic(photo), space: photo.sourceSpace })
+      const image = await loadImage(photo.blob!, { heic: isHeic(photo), space: photo.sourceSpace })
       try {
         const rec = padRecordFor(photo.id, image, photo.sourceSpace)
         if (rec) {
@@ -289,4 +304,200 @@ export async function deleteFountain(code: string): Promise<number> {
     await saveFountains(list.filter((f) => f.code !== code))
     return db.labels.filter((l) => l.fountain === code).modify({ fountain: null })
   })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Project files (see results/project.ts): everything but the photos themselves.
+
+const sameLabels = (a: StripLabels, b: StripLabels) =>
+  a.fountain === b.fountain && a.sampleType === b.sampleType && a.testDay === b.testDay && a.strip === b.strip
+
+/** What a calibration says, for telling two apart: kit ranges and each block's color and origin. */
+function calibrationSignature(cal: Calibration): string {
+  return JSON.stringify(
+    cal.rows.map((r) => [
+      r.key,
+      r.kitRange ? [r.kitRange.min, r.kitRange.max] : null,
+      r.blocks.map((b) => (b ? [b.value, ...b.lab.map((v) => Math.round(v * 1000)), b.photoId, b.x, b.y, b.blockSize] : null)),
+    ]),
+  )
+}
+
+/** This browser's strips, fountains and calibration as a project file. */
+export async function exportProject(appVersion = ''): Promise<string> {
+  const [photos, labelRows, padRows, fountains, calRec] = await Promise.all([
+    db.photos.where('kind').equals('strip').toArray(),
+    db.labels.toArray(),
+    db.pads.toArray(),
+    readFountains(),
+    db.calibrations.get(CURRENT_CALIBRATION),
+  ])
+  const ids = new Set(photos.map((p) => p.id))
+  const contents: ProjectContents = {
+    fountains,
+    calibration: calRec ? reconcile(calRec.cal).cal : null,
+    photos: await Promise.all(
+      photos.map(async (p) => ({
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        size: p.size,
+        lastModified: p.lastModified,
+        addedAt: p.addedAt,
+        width: p.width,
+        height: p.height,
+        sourceSpace: p.sourceSpace,
+        taken: p.taken ?? null,
+        thumb: await blobToDataUrl(p.thumb),
+      })),
+    ),
+    labels: labelRows.filter((l) => ids.has(l.id)),
+    pads: padRows.filter((r) => ids.has(r.id)),
+  }
+  return serializeProject(contents, appVersion)
+}
+
+/** What importing a project file would change, so the page can ask before it does. */
+export interface ProjectImportPlan {
+  project: ProjectFile
+  /** Strips the file adds. */
+  added: number
+  /** Strips here already whose labels or pads differ from the file's. */
+  changed: number
+  /** Strips here already, the same in the file. */
+  same: number
+  /** The file's calibration: absent, the same as here, filling an empty one here, or different. */
+  calibration: 'none' | 'same' | 'new' | 'differs'
+  calibrationBlocks: { here: number; file: number }
+  /** Fountain codes the file adds to the list. */
+  newFountains: string[]
+}
+
+export async function planProjectImport(project: ProjectFile): Promise<ProjectImportPlan> {
+  const [photos, labelRows, padRows, fountains, calRec] = await Promise.all([
+    db.photos.toArray(),
+    db.labels.toArray(),
+    db.pads.toArray(),
+    readFountains(),
+    db.calibrations.get(CURRENT_CALIBRATION),
+  ])
+  const here = new Map(photos.map((p) => [p.id, p]))
+  const labelsHere = new Map(labelRows.map((l) => [l.id, l]))
+  const padsHere = new Map(padRows.map((r) => [r.id, r]))
+  const fileLabels = new Map(project.labels.map((l) => [l.id, l]))
+  const filePads = new Map(project.pads.map((r) => [r.id, r]))
+  let added = 0
+  let changed = 0
+  let same = 0
+  for (const p of project.photos) {
+    const h = here.get(p.id)
+    if (!h) added++
+    else if (h.kind === 'strip') {
+      const fl = fileLabels.get(p.id)
+      const hl = labelsHere.get(p.id)
+      const fp = filePads.get(p.id)
+      const hp = padsHere.get(p.id)
+      const differs = (!!fl && !(hl && sameLabels(fl, hl))) || (!!fp && (!hp || hp.updatedAt !== fp.updatedAt))
+      if (differs) changed++
+      else same++
+    }
+  }
+  const local = calRec ? reconcile(calRec.cal).cal : null
+  const hereBlocks = local ? progress(local).done : 0
+  const fileBlocks = project.calibration ? progress(project.calibration).done : 0
+  const localEmpty = !local || (hereBlocks === 0 && !local.rows.some((r) => r.kitRange))
+  const calibration: ProjectImportPlan['calibration'] = !project.calibration
+    ? 'none'
+    : localEmpty
+      ? 'new'
+      : local && calibrationSignature(local) === calibrationSignature(reconcile(project.calibration).cal)
+        ? 'same'
+        : 'differs'
+  const codes = new Set(fountains.map((f) => f.code))
+  return {
+    project,
+    added,
+    changed,
+    same,
+    calibration,
+    calibrationBlocks: { here: hereBlocks, file: fileBlocks },
+    newFountains: project.fountains.filter((f) => !codes.has(f.code)).map((f) => f.code),
+  }
+}
+
+/**
+ * Bring a project file in. New strips are added (as thumbnails; their photos link up when the
+ * same files are added here). Strips already here keep their labels and pads unless
+ * replaceChanged. Fountains are merged: new codes are added, and a building or note fills in
+ * only where this list has none. The calibration fills an empty one, or replaces a different one
+ * if replaceCalibration.
+ */
+export async function applyProjectImport(
+  plan: ProjectImportPlan,
+  opts: { replaceChanged: boolean; replaceCalibration: boolean },
+): Promise<{ added: number; updated: number; calibration: boolean; fountains: number }> {
+  const p = plan.project
+  const fileLabels = new Map(p.labels.map((l) => [l.id, l]))
+  const filePads = new Map(p.pads.map((r) => [r.id, r]))
+  const out = { added: 0, updated: 0, calibration: false, fountains: 0 }
+  await db.transaction('rw', [db.photos, db.labels, db.pads, db.settings, db.calibrations], async () => {
+    for (const ph of p.photos) {
+      const h = await db.photos.get(ph.id)
+      if (!h) {
+        const row: PhotoRow = {
+          id: ph.id,
+          kind: 'strip',
+          name: ph.name,
+          type: ph.type,
+          size: ph.size,
+          lastModified: ph.lastModified,
+          addedAt: ph.addedAt || new Date().toISOString(),
+          width: ph.width,
+          height: ph.height,
+          sourceSpace: ph.sourceSpace,
+          thumb: dataUrlToBlob(ph.thumb),
+          edges: null,
+          blockSize: null,
+          taken: ph.taken,
+        }
+        await db.photos.put(row)
+        await db.labels.put(fileLabels.get(ph.id) ?? emptyLabels(ph.id, ph.taken ? dayOf(ph.taken.local) : null))
+        const pads = filePads.get(ph.id)
+        if (pads) await db.pads.put(pads)
+        out.added++
+      } else if (h.kind === 'strip' && opts.replaceChanged) {
+        const fl = fileLabels.get(ph.id)
+        const fp = filePads.get(ph.id)
+        const hl = await db.labels.get(ph.id)
+        const hp = await db.pads.get(ph.id)
+        let did = false
+        if (fl && !(hl && sameLabels(fl, hl))) {
+          await db.labels.put(fl)
+          did = true
+        }
+        if (fp && (!hp || hp.updatedAt !== fp.updatedAt)) {
+          await db.pads.put(fp)
+          did = true
+        }
+        if (did) out.updated++
+      }
+    }
+    const list = await readFountains()
+    const merged = list.map((f) => {
+      const theirs = p.fountains.find((g) => g.code === f.code)
+      return theirs ? { ...f, building: f.building.trim() ? f.building : theirs.building, note: f.note.trim() ? f.note : theirs.note } : f
+    })
+    for (const f of p.fountains) {
+      if (!merged.some((g) => g.code === f.code)) {
+        merged.push(f)
+        out.fountains++
+      }
+    }
+    await saveFountains(merged)
+    if (p.calibration && (plan.calibration === 'new' || (plan.calibration === 'differs' && opts.replaceCalibration))) {
+      await db.calibrations.put({ id: CURRENT_CALIBRATION, cal: p.calibration })
+      out.calibration = true
+    }
+  })
+  return out
 }

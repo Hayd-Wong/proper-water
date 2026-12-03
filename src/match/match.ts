@@ -84,8 +84,21 @@ export function formatReading(def: Pick<ChartRowDef, 'values' | 'decimals' | 'op
   if (def.decimals !== undefined) return value.toFixed(def.decimals)
   if (value === 0) return '0'
   const a = Math.abs(value)
-  const d = step && step > 0 ? Math.max(0, Math.ceil(-Math.log10(step)) + 1) : a < 0.1 ? 3 : a < 1 ? 2 : a < 10 ? 1 : 0
+  const d = step && step > 0 ? readingDecimals(step) : a < 0.1 ? 3 : a < 1 ? 2 : a < 10 ? 1 : 0
   return String(Number(value.toFixed(d)))
+}
+
+/** Decimals for about a tenth of a chart step: step 40 → 0, step 5 → 1, step 0.003 → 4. */
+export function readingDecimals(step: number): number {
+  return Math.max(0, Math.ceil(-Math.log10(step)) + 1)
+}
+
+/** The chart's step at a value: the gap between the two chart values around it (the end gap outside them). */
+export function stepAround(values: readonly number[], v: number): number {
+  if (values.length < 2) return 0
+  let i = 0
+  while (i < values.length - 2 && v > values[i + 1]) i++
+  return values[i + 1] - values[i]
 }
 
 /**
@@ -150,7 +163,7 @@ export function matchRow(lab: Vec3, row: Pick<CalRow, 'values' | 'blocks' | 'kit
 }
 
 /** Match a measured pad, carrying its measurement's caveats over to the reading. */
-export function matchPad(pad: PadReading, row: Pick<CalRow, 'values' | 'blocks' | 'kitRange'>, def: Pick<ChartRowDef, 'values' | 'decimals' | 'openTop'>): Match | null {
+export function matchPad(pad: Pick<PadReading, 'lab' | 'warnings'>, row: Pick<CalRow, 'values' | 'blocks' | 'kitRange'>, def: Pick<ChartRowDef, 'values' | 'decimals' | 'openTop'>): Match | null {
   const m = matchRow(pad.lab, row, def)
   if (!m) return null
   if (pad.warnings.includes('clipped')) m.flags.push('clipped')

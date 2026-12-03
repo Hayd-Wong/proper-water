@@ -21,6 +21,7 @@ export const StripCard = memo(function StripCard({
   shots,
   pads,
   grouped,
+  noPhoto = false,
   onClick,
   onOpen,
 }: {
@@ -34,6 +35,8 @@ export const StripCard = memo(function StripCard({
   pads: PadStatus
   /** In the grouped view the group header already says the fountain and sample type. */
   grouped: boolean
+  /** Only the thumbnail is here (the strip came from a project file). */
+  noPhoto?: boolean
   onClick: (c: CardClick) => void
   /** Open the pad editor (double-click). */
   onOpen: (id: string) => void
@@ -66,6 +69,11 @@ export const StripCard = memo(function StripCard({
         </span>
         <span className="strip-when">{when}</span>
         {pads !== 'none' && <span className={`strip-pads ${pads}`}>{pads === 'ok' ? 'pads ✓' : 'check pads'}</span>}
+        {noPhoto && (
+          <span className="strip-nophoto" title="From a project file: thumbnail only. Add the original photo here to see it full size.">
+            thumbnail only
+          </span>
+        )}
       </button>
       <span
         role="checkbox"
@@ -82,7 +90,7 @@ export const StripCard = memo(function StripCard({
           same #
         </span>
       ) : shots > 1 ? (
-        <span className="strip-badge" title={`${shots} photos of this strip, taken together; their readings will be averaged`}>
+        <span className="strip-badge" title={`${shots} photos of this strip, taken together; the Results tab averages them into one reading`}>
           {shots} shots
         </span>
       ) : null}

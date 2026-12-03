@@ -32,8 +32,11 @@ export interface PhotoRow {
   height: number
   /** The space the pixel values are stored in, from the embedded ICC profile. */
   sourceSpace: WorkingSpace
-  /** The original file, byte for byte. */
-  blob: Blob
+  /**
+   * The original file, byte for byte. Missing for strips that came from a project file (which
+   * carries thumbnails, not photos) until the same file is added here.
+   */
+  blob?: Blob
   thumb: Blob
   /** Bottle photos: the bottle's silhouette edges, photo pixels. */
   edges: BottleEdges | null

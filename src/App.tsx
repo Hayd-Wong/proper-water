@@ -2,6 +2,7 @@ import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router'
 import { DEV_DB } from './db/appdb'
 import { CalibratePage } from './ui/pages/CalibratePage'
 import { PadsPage } from './ui/pages/PadsPage'
+import { ResultsPage } from './ui/pages/ResultsPage'
 import { StripsPage } from './ui/pages/StripsPage'
 
 function Header() {
@@ -27,6 +28,9 @@ function Header() {
         <NavLink to="/calibrate" className={tab}>
           Calibrate
         </NavLink>
+        <NavLink to="/results" className={tab}>
+          Results
+        </NavLink>
       </nav>
     </header>
   )
@@ -41,12 +45,13 @@ export default function App() {
           <Route path="/strips" element={<StripsPage />} />
           <Route path="/strips/:id" element={<PadsPage />} />
           <Route path="/calibrate" element={<CalibratePage />} />
+          <Route path="/results" element={<ResultsPage />} />
           <Route path="*" element={<Navigate to="/strips" replace />} />
         </Routes>
       </main>
       <footer className="app-footer">
-        Everything runs in this browser. Photos, labels and the calibration are saved here (IndexedDB) and never uploaded;
-        export a JSON file to share with your group.
+        Everything runs in this browser. Photos, labels and the calibration are saved here (IndexedDB) and never uploaded. To
+        share with your group, save a project file on the Results page.
         <div className="muted">Version {__APP_VERSION__}</div>
       </footer>
     </HashRouter>

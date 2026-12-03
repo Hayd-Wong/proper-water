@@ -16,6 +16,7 @@ import {
 } from '../../strips/labels'
 import { formatDay, formatTime } from '../../strips/time'
 import { usePhotoUrl } from '../hooks'
+import { thumbUrl } from '../thumbs'
 
 const MIXED_OPTION = '__mixed__'
 
@@ -107,7 +108,7 @@ export function LabelPanel({
 
       {preview && (
         <figure className="strip-preview">
-          {previewUrl ? <img src={previewUrl} alt={preview.name} decoding="async" /> : <span className="strip-preview-empty" />}
+          <img src={previewUrl ?? thumbUrl(preview)} alt={preview.name} decoding="async" />
           <figcaption>
             <span className="ellipsis" title={preview.name}>
               {preview.name}
@@ -129,6 +130,7 @@ export function LabelPanel({
                 </a>
               )}
             </span>
+            {!preview.blob && <span className="muted small">Thumbnail only: this strip came from a project file without its photo.</span>}
           </figcaption>
         </figure>
       )}

@@ -119,9 +119,10 @@ export function StripsPage() {
     for (const i of items) if (i.labels.fountain) m.set(i.labels.fountain, (m.get(i.labels.fountain) ?? 0) + 1)
     return m
   }, [items])
-  const storedMB = photos.reduce((s, p) => s + p.size, 0) / 1048576
+  const storedMB = photos.reduce((s, p) => s + (p.blob ? p.size : 0), 0) / 1048576
   const padStatus = useMemo(() => new Map(padRows.map((r) => [r.id, padStatusOf(r)])), [padRows])
-  const missingPads = photos.filter((p) => !padStatus.has(p.id)).length
+  // Strips from a project file without their photo can't be measured here.
+  const missingPads = photos.filter((p) => !padStatus.has(p.id) && p.blob).length
   const openPads = useCallback((id: string) => navigate(`/strips/${id}`), [navigate])
 
   const findPads = async () => {
@@ -191,6 +192,7 @@ export function StripsPage() {
       shots={shots.get(i.id) ?? 1}
       pads={padStatus.get(i.id) ?? 'none'}
       grouped={view === 'grouped'}
+      noPhoto={!photoById.get(i.id)?.blob}
       onClick={onCardClick}
       onOpen={openPads}
     />
