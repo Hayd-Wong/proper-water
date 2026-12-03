@@ -155,11 +155,18 @@ export function ResultsPage() {
     }
   }
 
+  const one = (ids: string[], single: string, many: string) => (ids.length === 1 ? single : many)
   const skippedNotes: { ids: string[]; text: string }[] = [
-    { ids: skipped.needsLabels, text: 'still need a fountain, sample type or test day' },
-    { ids: skipped.noNumber, text: 'have no strip number yet (number them so repeat shots are averaged)' },
-    { ids: skipped.conflicts, text: 'share a strip number with a photo they weren’t taken with ("same #")' },
-    { ids: skipped.noPads, text: 'have no pads found yet' },
+    { ids: skipped.needsLabels, text: one(skipped.needsLabels, 'still needs', 'still need') + ' a fountain, sample type or test day' },
+    {
+      ids: skipped.noNumber,
+      text: one(skipped.noNumber, 'has no strip number yet (number it', 'have no strip number yet (number them') + ' so repeat shots are averaged)',
+    },
+    {
+      ids: skipped.conflicts,
+      text: one(skipped.conflicts, 'shares a strip number with a photo it wasn’t', 'share a strip number with a photo they weren’t') + ' taken with ("same #")',
+    },
+    { ids: skipped.noPads, text: one(skipped.noPads, 'has', 'have') + ' no pads found yet' },
   ].filter((s) => s.ids.length > 0)
   const nameList = (ids: string[]) => {
     const sorted = ids.map((id) => names.get(id) ?? id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
@@ -198,7 +205,7 @@ export function ResultsPage() {
                 </li>
               ))}
             </ul>
-            <Link to="/strips">Label them on the Strips page</Link>
+            <Link to="/strips">Label {photos.length - photosInStrips === 1 ? 'it' : 'them'} on the Strips page</Link>
           </div>
         )}
         <div className="results-controls">
