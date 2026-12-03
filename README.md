@@ -7,8 +7,9 @@ the chart by CIELAB color difference.
 Everything runs in the browser. Photos and results are saved in the browser's own storage
 (IndexedDB) and are never uploaded anywhere. To share with the group, export a JSON file.
 
-**Status:** steps 1–3 of 6 are built: chart calibration, strip upload and labeling, and pad
-detection. Next: color matching, results and export, then deployment to GitHub Pages.
+**Status:** steps 1–4 of 6 are built: chart calibration, strip upload and labeling, pad
+detection, and reading values off the chart. Next: results and export, then deployment to GitHub
+Pages.
 
 ## Calibrating the chart
 
@@ -69,6 +70,34 @@ every pad has a dark shadow line under its lower edge, one every 1.44 strip widt
 evenly spaced lines to those shadows (so a missing or extra one doesn't matter) and counts 16
 pads up from the rubber band.
 
+## Reading values
+
+With a calibration loaded, the pad list shows each pad's value, and selecting a pad shows the
+pad's color next to the matching point on the chart. Values follow the current calibration, so
+re-sampling a block updates every strip.
+
+- **Matching.** The pad's corrected color is compared with its row's sampled blocks by ΔE00. The
+  value comes from the nearest block and the neighbor on whichever side the pad leans toward,
+  interpolated linearly in CIELAB. Reading only between neighbors means a pad halfway between the
+  0 and 50 colors can't read 25 when the 25 block looks different. Values are rounded to about a
+  tenth of the chart's step there (Alkalinity, in steps of 40: whole numbers).
+- **Match distance.** ΔE00 from the pad to that point on the chart: under 6 is a good match, 6–15
+  rough ("uncertain"), over 15 "no match" (a wrong pad, a stain, or a badly overexposed pad).
+- **Ambiguous** means the nearest block has a neighbor within ΔE00 2.5 of it (red on the
+  Calibrate page; e.g. Fluoride 0 and 10, QAC 5 and 10), or a block further along matches about
+  as well, so neighboring values can't be told apart.
+- **Outside the kit's range** (red values) means the reading is nearer a block outside the black
+  box than the box's edge block, as you'd call it by eye: H₂S reading 0.04 is still "0".
+- **Chart gap**: blocks next to the value aren't calibrated, so it was read across the gap.
+
+The 6 and 15 limits are provisional. The first session's photos (23 Nov) were overexposed (171 of
+240 pads clipped) and had no paper strip, so most of their pads match the chart only roughly: the
+colored pads came out much lighter than the printed blocks, and the orange ones yellower. Repeat shots of a strip
+still agreed closely (median ΔE00 0.5–1.1 between the two), so the measurement is repeatable and
+the offset is systematic. With well-exposed photos (exposure locked about a stop lower, a white
+paper strip beside the test strip), check how the good matches spread and adjust `MATCH_LIMITS` in
+`src/match/match.ts`.
+
 ## How the color is measured
 
 - **Sample.** The middle 50 % of the block, narrowed by cos θ on the curved bottle. Each pixel is
@@ -84,7 +113,8 @@ pads up from the rubber band.
   cancels exposure and color cast. The answer is the same whether the phone stored the photo as
   sRGB or Display P3.
 - **Color difference.** CIELAB (D65) and CIEDE2000. The chart shows ΔE00 between neighboring
-  blocks: amber under 5, red under 2.5 (too close to tell apart reliably).
+  blocks: amber under 5, red under 2.5 (too close to tell apart reliably; readings there are
+  flagged "ambiguous").
 
 iPhone photos are Display P3. The app reads them in P3 (Chrome and Safari can), so "clipped" means
 the camera itself clipped.
@@ -108,3 +138,7 @@ npm run build      # type-check and build into dist/
 
 Put local test photos in `test-photos/`. That folder and every photo file type are git-ignored, so
 photos never end up in the repository.
+
+In development, `?db=<name>` before the `#` opens a separate database, `proper-water-<name>`, so you
+can try things without touching your real data (e.g. `http://localhost:5173/proper-water/?db=test#/strips`).
+The header shows its name while it's in use. Production builds ignore it.

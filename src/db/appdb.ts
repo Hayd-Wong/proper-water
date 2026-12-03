@@ -9,7 +9,18 @@ import { dayOf, takenAtFor } from '../strips/time'
 import { analyzeStrip } from '../strips/analyze'
 import { CURRENT_CALIBRATION, FOUNTAINS_KEY, ProperWaterDB, type PadRecord, type PhotoKind, type PhotoRow } from './db'
 
-export const db = new ProperWaterDB()
+/**
+ * In development only, `?db=<name>` before the # (e.g. localhost:5173/?db=test#/strips) opens a
+ * separate database, proper-water-<name>, so testing doesn't touch the real one.
+ */
+export const DEV_DB = import.meta.env.DEV && typeof location !== 'undefined' ? devDbName(location.search) : null
+
+export function devDbName(search: string): string | null {
+  const n = new URLSearchParams(search).get('db')
+  return n && /^[\w-]{1,32}$/.test(n) ? `proper-water-${n}` : null
+}
+
+export const db = new ProperWaterDB(DEV_DB ?? undefined)
 
 /** Ask the browser not to clear this site's storage when space runs low. */
 export async function requestPersistence(): Promise<boolean | null> {

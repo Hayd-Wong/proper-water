@@ -2,14 +2,10 @@
 
 import { Fragment, memo } from 'react'
 import { CHART, valueLabel, type ChartRowDef } from '../../chart/definition'
-import { inKitRange, neighborDeltas, type BlockRef } from '../../calibration/calibration'
+import { DELTA_SAME, DELTA_TIGHT, inKitRange, neighborDeltas, type BlockRef } from '../../calibration/calibration'
 import type { Calibration, CalRow, KitRange } from '../../calibration/types'
 import { SHORT_WARNING } from '../../calibration/warnings'
 import { labToCss } from '../../color/spaces'
-
-/** Neighbors closer than these ΔE00 values will be hard (amber) or very hard (red) to tell apart. */
-export const DELTA_TIGHT = 5
-export const DELTA_SAME = 2.5
 
 function DeltaTag({ d }: { d: number | null }) {
   const cls = d === null ? '' : d < DELTA_SAME ? ' same' : d < DELTA_TIGHT ? ' tight' : ''

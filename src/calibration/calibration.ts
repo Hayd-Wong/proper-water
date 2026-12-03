@@ -57,6 +57,13 @@ export function reconcile(cal: Calibration, chart: readonly ChartRowDef[] = CHAR
   return { cal: { ...cal, rows }, dropped }
 }
 
+/**
+ * Neighboring blocks closer than these ΔE00 values are hard (amber) or very hard (red) to tell
+ * apart: the calibration grid marks them, and a reading between a "very hard" pair is unresolved.
+ */
+export const DELTA_TIGHT = 5
+export const DELTA_SAME = 2.5
+
 export interface BlockRef {
   row: number
   index: number

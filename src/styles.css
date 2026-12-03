@@ -112,6 +112,9 @@ button.small { min-height: 36px; padding: 0.3rem 0.6rem; font-size: 0.9rem; }
 /* Status */
 .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
 .s-info { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.badge.go { background: var(--go-bg); color: var(--go); }
+.badge.caution { background: var(--caution-bg); color: var(--caution); }
+.badge.nogo { background: var(--nogo-bg); color: var(--nogo); }
 .notice { padding: 0.6rem 0.8rem; border-radius: 8px; background: var(--caution-bg); color: var(--caution); font-size: 0.9rem; }
 .notice.info { background: var(--na-bg); color: var(--text); }
 .notice.error { background: var(--nogo-bg); color: var(--nogo); }
@@ -314,6 +317,8 @@ button.link { min-height: 0; padding: 0; border: none; background: none; color: 
   .fountain-row > :nth-child(3), .fountain-row > :nth-child(4) { display: none; }
 }
 
+.dev-db { font-size: 0.75rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--caution-bg); color: var(--caution); }
+
 /* Pad editor */
 .pads-title { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
 .pads-title h1 { margin: 0; }
@@ -330,7 +335,12 @@ button.link { min-height: 0; padding: 0; border: none; background: none; color: 
 .pad-num { width: 1.4rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pad-row .swatch { width: 22px; height: 22px; }
 .pad-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pad-flags { display: flex; gap: 0.25rem; }
-.pad-flag { font-size: 0.7rem; padding: 0.05rem 0.35rem; border-radius: 999px; background: var(--caution-bg); color: var(--caution); font-weight: 700; }
+.pad-flag { flex: none; font-size: 0.7rem; padding: 0.05rem 0.35rem; border-radius: 999px; background: var(--caution-bg); color: var(--caution); font-weight: 700; }
+.pad-flag.nogo { background: var(--nogo-bg); color: var(--nogo); }
+.pad-value { flex: none; min-width: 2.6rem; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pad-value.out, .pad-reading-value.out { color: var(--nogo); }
+.pad-cal-note { margin: 0.6rem 0 0; padding: 0.4rem 0.55rem; border-radius: 8px; background: var(--na-bg); }
+.pad-reading { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; margin: 0 0 0.6rem; }
+.pad-reading-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .strip-pads { font-size: 0.7rem; font-weight: 700; color: var(--go); }
 .strip-pads.check { color: var(--caution); }

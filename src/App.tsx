@@ -1,4 +1,5 @@
 import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router'
+import { DEV_DB } from './db/appdb'
 import { CalibratePage } from './ui/pages/CalibratePage'
 import { PadsPage } from './ui/pages/PadsPage'
 import { StripsPage } from './ui/pages/StripsPage'
@@ -14,6 +15,11 @@ function Header() {
         </svg>
         Proper Water
       </NavLink>
+      {DEV_DB && (
+        <span className="dev-db" title="Development only: ?db= in the address opens a separate database">
+          {DEV_DB}
+        </span>
+      )}
       <nav aria-label="Pages">
         <NavLink to="/strips" className={tab}>
           Strips

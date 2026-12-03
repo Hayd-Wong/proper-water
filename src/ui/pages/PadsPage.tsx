@@ -1,15 +1,19 @@
 /**
- * Step 3: check and fix where a strip photo's 16 pads are and where the white reference comes
- * from, and see what each pad measures. Every change is measured again and saved right away.
+ * Steps 3 and 4: check and fix where a strip photo's 16 pads are and where the white reference
+ * comes from, and see what each pad measures and reads on the calibrated chart. Every change is
+ * measured again and saved right away; values follow the current calibration.
  */
 
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { CHART } from '../../chart/definition'
+import { CHART, valueLabel, type ChartRowDef } from '../../chart/definition'
+import { reconcile } from '../../calibration/calibration'
+import type { CalRow } from '../../calibration/types'
 import { labToCss } from '../../color/spaces'
 import { db, readFountains, savePads } from '../../db/appdb'
-import type { PadRecord } from '../../db/db'
+import { CURRENT_CALIBRATION, type PadRecord } from '../../db/db'
+import { MATCH_LIMITS, matchPad, type Match, type MatchFlag } from '../../match/match'
 import { analyzeStrip, measurePlacement, type Placement } from '../../strips/analyze'
 import { PAD_COUNT, type PadLadder, type Pt } from '../../strips/detect'
 import { DEFAULT_FOUNTAINS, SAMPLE_TYPE_NAME, fountainTitle, type Fountain } from '../../strips/labels'
@@ -29,15 +33,77 @@ function handPlaced(rec: Pick<PadRecord, 'detection' | 'ladder' | 'nudges' | 'wh
   return !rec.detection || !sameLadder(rec.ladder, rec.detection.ladder) || rec.nudges.some(Boolean) || rec.whitePoints.length > 0
 }
 
-/** Readings say what's wrong with a pad in a word, and in a sentence. */
-const PAD_SHORT = { clipped: 'clipped', uneven: 'uneven' } as const
-
+/** What's wrong with a pad's measurement, in a sentence. */
 function padProblems(r: PadReading): string[] {
   const out: string[] = []
   if (r.warnings.includes('clipped'))
     out.push(`${Math.round(r.clipped * 100)} % of its pixels are at the end of the camera's range (overexposed), so its color is less certain.`)
   if (r.warnings.includes('uneven'))
     out.push(`Its color varies a lot (spread ΔE ${r.spread.toFixed(1)}): glare, a water drop, or the box isn't on the pad.`)
+  return out
+}
+
+/** The one chip a pad's row shows: its most serious problem, first match. */
+const CHIPS: { flag: MatchFlag | 'uneven'; text: string; nogo?: boolean }[] = [
+  { flag: 'off-chart', text: 'no match', nogo: true },
+  { flag: 'uncertain', text: 'uncertain' },
+  { flag: 'unresolved', text: 'ambiguous' },
+  { flag: 'clipped', text: 'clipped' },
+  { flag: 'uneven', text: 'uneven' },
+  { flag: 'chart-gap', text: 'chart gap' },
+]
+
+const FLAG_WORDS: Record<MatchFlag | 'uneven', string> = {
+  'off-chart': 'matches no block',
+  uncertain: 'rough match',
+  unresolved: 'blocks nearly alike',
+  'outside-kit': "outside the kit's range",
+  'chart-gap': 'uncalibrated blocks nearby',
+  'chart-warning': 'chart blocks have warnings',
+  clipped: 'overexposed',
+  uneven: 'uneven color',
+  uncorrected: 'no white reference',
+  'white-plastic': 'white from the plastic',
+}
+
+function padFlags(r: PadReading, m: Match | null): (MatchFlag | 'uneven')[] {
+  const out: (MatchFlag | 'uneven')[] = m ? [...m.flags] : r.warnings.includes('clipped') ? ['clipped'] : []
+  if (r.warnings.includes('uneven')) out.push('uneven')
+  return out
+}
+
+function quality(m: Match): { text: string; tone: 'go' | 'caution' | 'nogo' } {
+  if (m.deltaE > MATCH_LIMITS.offChart) return { text: 'no match', tone: 'nogo' }
+  if (m.deltaE > MATCH_LIMITS.uncertain) return { text: 'rough match', tone: 'caution' }
+  return { text: 'good match', tone: 'go' }
+}
+
+/** Where on the chart row the reading sits, in words. */
+function chartPosition(def: ChartRowDef, m: Match): string {
+  if (m.toward === null || m.t < 0.005) return `At the ${valueLabel(def, m.nearest)} block`
+  const [lo, hi] = m.nearest < m.toward ? [m.nearest, m.toward] : [m.toward, m.nearest]
+  const along = Math.round(100 * (m.nearest < m.toward ? m.t : 1 - m.t))
+  return `Between ${valueLabel(def, lo)} and ${valueLabel(def, hi)}, ${along} % of the way`
+}
+
+function kitRangeText(def: ChartRowDef, row: CalRow): string {
+  if (!row.kitRange) return 'none'
+  const { min, max } = row.kitRange
+  const lo = valueLabel(def, def.values.indexOf(min))
+  const hi = valueLabel(def, def.values.indexOf(max))
+  return `${min === max ? lo : `${lo}–${hi}`}${def.unit ? ` ${def.unit}` : ''}`
+}
+
+function matchProblems(m: Match): string[] {
+  const d = m.deltaE.toFixed(1)
+  const out: string[] = []
+  if (m.flags.includes('off-chart'))
+    out.push(`The pad looks like no block in this row (ΔE ${d}; over ${MATCH_LIMITS.offChart} counts as no match). Check the box is on the right pad, and that the pad isn't overexposed.`)
+  if (m.flags.includes('uncertain')) out.push(`The pad's color is ΔE ${d} from the chart (over ${MATCH_LIMITS.uncertain}), so the value is a rough guess.`)
+  if (m.flags.includes('unresolved'))
+    out.push("Blocks near this value look almost alike on the chart, or a block further along matches as well, so neighboring values can't be told apart.")
+  if (m.flags.includes('chart-gap')) out.push("Blocks next to this value aren't calibrated, so it was read across the gap. Sample them on the Calibrate page.")
+  if (m.flags.includes('chart-warning')) out.push('The chart blocks it was read against carry calibration warnings (see the Calibrate page).')
   return out
 }
 
@@ -66,6 +132,8 @@ export function PadsPage() {
     [],
     [] as string[],
   )
+  const calRec = useLiveQuery(async () => (await db.calibrations.get(CURRENT_CALIBRATION)) ?? null, [])
+  const cal = useMemo(() => (calRec ? reconcile(calRec.cal).cal : null), [calRec])
   const { image, error: imageError } = usePhotoImage(photo ?? undefined)
   const [selected, setSelected] = useState<number | null>(null)
   const [selectedWhite, setSelectedWhite] = useState<number | null>(null)
@@ -158,7 +226,12 @@ export function PadsPage() {
   const ladder = rec?.ladder
   const nudges = useMemo(() => rec?.nudges ?? [], [rec])
   const whitePoints = useMemo(() => rec?.whitePoints ?? [], [rec])
-  const readings = rec?.readings ?? []
+  const readings = useMemo(() => rec?.readings ?? [], [rec])
+  // Values follow the current calibration; nothing is stored, so recalibrating updates them.
+  const matches = useMemo(() => readings.map((r, k) => (cal?.rows[k] ? matchPad(r, cal.rows[k], CHART[k]) : null)), [readings, cal])
+  const uncalibrated = cal ? cal.rows.filter((r) => !r.blocks.some(Boolean)).length : 0
+  // No calibration, or one with nothing sampled yet (undefined while it loads: say nothing).
+  const noValues = calRec === null || uncalibrated === CHART.length
 
   const nudgeSelected = useCallback(
     (dx: number, dy: number) => {
@@ -282,6 +355,8 @@ export function PadsPage() {
   const whiteClipped = readings.some((r) => r.warnings.includes('white-clipped'))
   const whiteUneven = readings.some((r) => r.warnings.includes('white-uneven'))
   const sel = selected !== null ? readings[selected] : undefined
+  const selMatch = selected !== null ? (matches[selected] ?? null) : null
+  const problems = sel ? [...(selMatch ? matchProblems(selMatch) : []), ...padProblems(sel)] : []
   const det = rec?.detection
   const labelLine = labels
     ? [
@@ -449,36 +524,51 @@ export function PadsPage() {
             </ul>
           )}
 
+          {noValues && readings.length > 0 && (
+            <p className="small pad-cal-note">
+              No chart calibration yet, so there are no values. <Link to="/calibrate">Calibrate the chart</Link>, or import a calibration
+              file there.
+            </p>
+          )}
+          {!noValues && uncalibrated > 0 && readings.length > 0 && (
+            <p className="small pad-cal-note">
+              {uncalibrated} row{uncalibrated === 1 ? '' : 's'} of the chart {uncalibrated === 1 ? 'has' : 'have'} no sampled blocks yet, so{' '}
+              {uncalibrated === 1 ? 'that pad has' : 'those pads have'} no value (—). <Link to="/calibrate">Calibrate</Link>
+            </p>
+          )}
           <ol className="pad-list">
-            {readings.map((r, k) => (
-              <li key={k}>
-                <button
-                  type="button"
-                  className={`pad-row${k === selected ? ' selected' : ''}`}
-                  onClick={() => {
-                    setSelected(k)
-                    setSelectedWhite(null)
-                    const c = ladder && { x: ladder.first.x + (k / (PAD_COUNT - 1)) * (ladder.last.x - ladder.first.x), y: ladder.first.y + (k / (PAD_COUNT - 1)) * (ladder.last.y - ladder.first.y) }
-                    if (c && ladder) viewerApi.current?.focus(c, ladder.size)
-                  }}
-                  aria-pressed={k === selected}
-                >
-                  <span className="pad-num">{k + 1}</span>
-                  <span className="swatch" style={{ background: labToCss(r.lab) }} />
-                  <span className="pad-name">{CHART[k].name}</span>
-                  <span className="pad-flags">
-                    {(Object.keys(PAD_SHORT) as (keyof typeof PAD_SHORT)[])
-                      .filter((w) => r.warnings.includes(w))
-                      .map((w) => (
-                        <span key={w} className="pad-flag">
-                          {PAD_SHORT[w]}
-                        </span>
-                      ))}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {readings.map((r, k) => {
+              const m = matches[k] ?? null
+              const flags = padFlags(r, m)
+              const chip = CHIPS.find((c) => flags.includes(c.flag))
+              const out = m?.flags.includes('outside-kit')
+              return (
+                <li key={k}>
+                  <button
+                    type="button"
+                    className={`pad-row${k === selected ? ' selected' : ''}`}
+                    onClick={() => {
+                      setSelected(k)
+                      setSelectedWhite(null)
+                      const c = ladder && { x: ladder.first.x + (k / (PAD_COUNT - 1)) * (ladder.last.x - ladder.first.x), y: ladder.first.y + (k / (PAD_COUNT - 1)) * (ladder.last.y - ladder.first.y) }
+                      if (c && ladder) viewerApi.current?.focus(c, ladder.size)
+                    }}
+                    aria-pressed={k === selected}
+                    title={flags.length ? flags.map((f) => FLAG_WORDS[f]).join(', ') : undefined}
+                  >
+                    <span className="pad-num">{k + 1}</span>
+                    <span className="swatch" style={{ background: labToCss(r.lab) }} />
+                    <span className="pad-name">{CHART[k].name}</span>
+                    {cal && !noValues && <span className={`pad-value${out ? ' out' : ''}`}>{m ? m.text : '—'}</span>}
+                    {chip && <span className={`pad-flag${chip.nogo ? ' nogo' : ''}`}>{chip.text}</span>}
+                  </button>
+                </li>
+              )
+            })}
           </ol>
+          {matches.some((m) => m?.flags.includes('outside-kit')) && (
+            <p className="hint">Values in red are outside the kit's range (the black boxes on the chart). Hover a pad for all its flags.</p>
+          )}
 
           {sel && selected !== null && (
             <div className="details">
@@ -486,17 +576,45 @@ export function PadsPage() {
               <h2>
                 {selected + 1}. {CHART[selected].name}
               </h2>
+              {selMatch && cal && (
+                <div className="pad-reading">
+                  <span className={`pad-reading-value${selMatch.flags.includes('outside-kit') ? ' out' : ''}`}>
+                    {CHART[selected].unit ? `${selMatch.text} ${CHART[selected].unit}` : `${CHART[selected].name} ${selMatch.text}`}
+                  </span>
+                  <span className={`badge ${quality(selMatch).tone}`}>{quality(selMatch).text}</span>
+                </div>
+              )}
+              {!selMatch && cal && !noValues && <p className="small muted">This row of the chart has no sampled blocks yet, so there's no value.</p>}
               <div className="swatch-row">
                 <figure>
                   <span className="swatch" style={{ width: 44, height: 44, background: labToCss(sel.lab) }} />
-                  <figcaption>{sel.white ? 'Corrected' : 'As shot'}</figcaption>
+                  <figcaption>{sel.white ? 'Pad, corrected' : 'Pad'}</figcaption>
                 </figure>
+                {selMatch && (
+                  <figure>
+                    <span className="swatch" style={{ width: 44, height: 44, background: labToCss(selMatch.point) }} />
+                    <figcaption>On the chart</figcaption>
+                  </figure>
+                )}
                 <figure>
                   <span className="swatch" style={{ width: 44, height: 44, background: labToCss(sel.labRaw) }} />
                   <figcaption>As shot</figcaption>
                 </figure>
               </div>
               <dl className="kv">
+                {selMatch && cal && (
+                  <>
+                    <dt>Chart</dt>
+                    <dd>{chartPosition(CHART[selected], selMatch)}</dd>
+                    <dt>Match</dt>
+                    <dd>ΔE00 {selMatch.deltaE.toFixed(1)}</dd>
+                    <dt>Kit range</dt>
+                    <dd>
+                      {kitRangeText(CHART[selected], cal.rows[selected])}
+                      {cal.rows[selected].kitRange ? (selMatch.flags.includes('outside-kit') ? ', outside' : ', inside') : ''}
+                    </dd>
+                  </>
+                )}
                 <dt>L* a* b*</dt>
                 <dd>{sel.lab.map((v) => v.toFixed(1)).join(', ')}</dd>
                 <dt>Pixels</dt>
@@ -510,9 +628,9 @@ export function PadsPage() {
                 <dt>Nudged</dt>
                 <dd>{nudges[selected] ? `${nudges[selected]!.x.toFixed(0)}, ${nudges[selected]!.y.toFixed(0)} px` : 'no'}</dd>
               </dl>
-              {padProblems(sel).length > 0 && (
+              {problems.length > 0 && (
                 <ul className="warnings">
-                  {padProblems(sel).map((t) => (
+                  {problems.map((t) => (
                     <li key={t}>{t}</li>
                   ))}
                 </ul>

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CHART } from '../../src/chart/definition'
 import { emptyCalibration, progress, withBlock, withKitRange } from '../../src/calibration/calibration'
-import { clearCalibration, readCalibration, replaceCalibration, updateCalibration } from '../../src/db/appdb'
+import { clearCalibration, devDbName, readCalibration, replaceCalibration, updateCalibration } from '../../src/db/appdb'
 import { fakeSample } from '../helpers'
 
 afterEach(async () => {
@@ -33,5 +33,15 @@ describe('calibration storage', () => {
     expect(progress(await readCalibration()).done).toBe(1)
     await clearCalibration()
     expect(progress(await readCalibration()).done).toBe(0)
+  })
+})
+
+describe('devDbName', () => {
+  it('opens a separate database only for a plain ?db= name', () => {
+    expect(devDbName('?db=test')).toBe('proper-water-test')
+    expect(devDbName('?x=1&db=step-4')).toBe('proper-water-step-4')
+    expect(devDbName('')).toBeNull()
+    expect(devDbName('?db=')).toBeNull()
+    expect(devDbName('?db=../other')).toBeNull()
   })
 })
