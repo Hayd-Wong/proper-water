@@ -4,8 +4,7 @@
  * positions 2, 4, 9 and 13 line up with Free Chlorine, Mercury, Manganese and Hydrogen Sulfide,
  * and the crimson pad at 11 with Fluoride.
  *
- * The values are from the kit's printed chart. Bottle photo 1 (2026-12-02) confirms the first three blocks
- * of every row; blocks 4 and up still need checking against bottle photos 2 and 3.
+ * All 97 values were checked against three photos of the bottle label (2026-12-02).
  */
 
 export interface ChartRowDef {

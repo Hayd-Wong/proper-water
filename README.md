@@ -4,12 +4,38 @@ Reads Bestprod 16-in-1 water test strips from photos, for the ME 4506 campus dri
 You calibrate the color chart once from photos of the kit bottle. Then each strip pad is matched to
 the chart by CIELAB color difference.
 
-Everything runs in the browser. Photos and results are saved in the browser's own storage
-(IndexedDB) and are never uploaded anywhere. To share with the group, export a JSON file.
+**Live site:** https://hide-in-minion.github.io/proper-water/
 
-**Status:** steps 1–5 of 6 are built: chart calibration, strip upload and labeling, pad
-detection, reading values off the chart, and results with CSV and project-file export. Next:
-deployment to GitHub Pages.
+Everything runs in the browser. Photos and results are saved in the browser's own storage
+(IndexedDB) and are never uploaded anywhere. To share with the group, save a project file on
+the Results tab.
+
+## Walkthrough: one test session
+
+**Once per kit** (one person does it, then shares it):
+
+1. Photograph the kit bottle three times, turning it so every column of the chart faces the
+   camera in one of them. Use even light without glare.
+2. **Calibrate** tab: add the photos, mark the bottle's edges, set the block size, click each
+   block and set the kit ranges (details below). **Export JSON** gives the group the same
+   calibration; it's also inside every project file.
+
+**Each session:**
+
+1. Put each strip in the holder with a white paper strip beside it, full length. Lock the
+   exposure about a stop lower: on an iPhone, press and hold on the strip until AE/AF Lock
+   shows, then drag the sun down.
+2. Dip a strip, wait the kit's reading time, and take two photos of it. Repeat for each strip.
+3. Copy the original photo files to the computer (AirDrop or a cable). Chat apps convert and
+   shrink photos, which loses color.
+4. **Strips** tab: drop the batch in. Select each fountain's photos and set the fountain and
+   sample type, then **Number them by time taken**. The two photos of each strip share a number.
+5. Open any photo marked "check pads", and fix the pad boxes if they're off.
+6. **Results** tab: check the tables. Save **Strips CSV** and **Summary CSV** for the report, and
+   **Save project file** for the group and as a backup.
+
+A browser can lose its storage (for example when its site data is cleared), so keep the latest
+project file and calibration JSON somewhere safe.
 
 ## Calibrating the chart
 
@@ -170,6 +196,34 @@ the camera itself clipped.
 worker that only downloads (0.7 MB compressed) the first time a HEIC photo is added. It returns
 the pixels as stored, in Display P3, and takes about a second per 24-megapixel photo.
 
+## Deploying to GitHub Pages
+
+`.github/workflows/deploy.yml` runs the tests on every push and pull request. On `main` it also
+builds the site and publishes it to GitHub Pages.
+
+One-time setup:
+
+1. Create the repository `Hide-In-Minion/proper-water` on GitHub and push `main`. It has to be
+   public for Pages on a free account:
+
+   ```bash
+   gh repo create Hide-In-Minion/proper-water --public --source . --push
+   ```
+
+2. On GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. The **Actions** tab shows the run. When its deploy job finishes, the site is live at
+   https://hide-in-minion.github.io/proper-water/, and its footer shows the commit it was built
+   from.
+
+After that, every push to `main` redeploys in a couple of minutes. Pull requests only run the
+tests.
+
+**Your data and the live site.** Each web address has its own browser storage, so nothing from
+the local development app (localhost) shows up on the live site, and each teammate's browser
+starts empty. To move data, use **Export JSON** / **Import JSON** on the Calibrate tab for the
+calibration, and **Save** / **Open project file** on the Results tab for the strips. To adjust a
+strip's pads there, add its original photo.
+
 ## Development
 
 Needs Node 22.12 or newer.
@@ -179,6 +233,7 @@ npm install
 npm run dev        # then open the URL Vite prints, e.g. http://localhost:5173/proper-water/
 npm test           # unit tests (Vitest)
 npm run build      # type-check and build into dist/
+npm run preview    # serve dist/ as the live site would, at http://localhost:4173/proper-water/
 ```
 
 Put local test photos in `test-photos/`. That folder and every photo file type are git-ignored, so
