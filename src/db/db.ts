@@ -2,7 +2,7 @@
  * Everything the app saves lives in IndexedDB in this browser (via Dexie): photos, the chart
  * calibration, strip labels and settings. Nothing is uploaded. The database is named
  * "proper-water" so it stays separate from the launch planner, which shares the
- * hide-in-minion.github.io origin.
+ * hayd-wong.github.io origin.
  *
  * Labels and pad placements sit in their own small tables keyed by photo id, so editing them
  * never rewrites the photo rows (which hold the original files).

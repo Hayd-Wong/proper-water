@@ -1,5 +1,5 @@
 # Test every push and pull request; on main, build and publish to GitHub Pages.
-# The site: https://hide-in-minion.github.io/proper-water/ (Settings → Pages → Source: GitHub Actions).
+# The site: https://hayd-wong.github.io/proper-water/ (Settings → Pages → Source: GitHub Actions).
 name: Test and deploy
 
 on:

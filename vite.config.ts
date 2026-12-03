@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
-// GitHub Pages serves the site from https://hide-in-minion.github.io/proper-water/
+// GitHub Pages serves the site from https://hayd-wong.github.io/proper-water/
 /** Short commit of this build (GitHub Actions sets GITHUB_SHA; locally ask git). */
 function commit(): string {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7)

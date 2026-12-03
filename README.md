@@ -4,7 +4,7 @@ Reads Bestprod 16-in-1 water test strips from photos, for the ME 4506 campus dri
 You calibrate the color chart once from photos of the kit bottle. Then each strip pad is matched to
 the chart by CIELAB color difference.
 
-**Live site:** https://hide-in-minion.github.io/proper-water/
+**Live site:** https://hayd-wong.github.io/proper-water/
 
 Everything runs in the browser. Photos and results are saved in the browser's own storage
 (IndexedDB) and are never uploaded anywhere. To share with the group, save a project file on
@@ -203,16 +203,16 @@ builds the site and publishes it to GitHub Pages.
 
 One-time setup:
 
-1. Create the repository `Hide-In-Minion/proper-water` on GitHub and push `main`. It has to be
+1. Create the repository `Hayd-Wong/proper-water` on GitHub and push `main`. It has to be
    public for Pages on a free account:
 
    ```bash
-   gh repo create Hide-In-Minion/proper-water --public --source . --push
+   gh repo create Hayd-Wong/proper-water --public --source . --push
    ```
 
 2. On GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. The **Actions** tab shows the run. When its deploy job finishes, the site is live at
-   https://hide-in-minion.github.io/proper-water/, and its footer shows the commit it was built
+   https://hayd-wong.github.io/proper-water/, and its footer shows the commit it was built
    from.
 
 After that, every push to `main` redeploys in a couple of minutes. Pull requests only run the
