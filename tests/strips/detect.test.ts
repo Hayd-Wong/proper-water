@@ -3,7 +3,7 @@ import { deltaE76 } from '../../src/color/deltaE'
 import { linearToLab } from '../../src/color/spaces'
 import { PAD_COUNT, detectStrip, fitLattice } from '../../src/strips/detect'
 import { measurePads, padFrame } from '../../src/strips/pads'
-import { DEFAULT_PADS, shrink, stripScene, type StripScene } from './stripScene'
+import { DEFAULT_PADS, shrink, stripScene, type StripScene, type StripSceneOptions } from './stripScene'
 
 function detect(scene: StripScene, k = 2) {
   const small = shrink(scene.image, k)
@@ -74,6 +74,52 @@ describe('detectStrip', () => {
 
   it('returns null when there is no strip with colored pads', () => {
     const scene = stripScene({ pads: DEFAULT_PADS.map(() => [0.9, 0.9, 0.9]) })
+    expect(detect(scene)).toBeNull()
+  })
+})
+
+describe('detectStrip on paper', () => {
+  // Proportioned like the second session's photos: the strip ~1.7 % of the photo's width, a pad
+  // every 1.5 strip widths, the paper's lines ~1.8 strip widths apart.
+  const paperScene = (o: StripSceneOptions = {}) =>
+    stripScene({ onPaper: true, width: 1500, height: 2400, w: 26, pitch: 1.5, x0: 700, slope: 0.05, y1: 500, ...o })
+
+  it('finds a strip lying on lined paper, with no holder or band', () => {
+    const scene = paperScene()
+    const det = detect(scene)!
+    expect(det).not.toBeNull()
+    expect(det.band).toBeNull()
+    expect(det.paper).toBeNull()
+    expect(Math.abs(det.width - scene.w)).toBeLessThan(0.15 * scene.w)
+    expect(det.pitch).toBeCloseTo(scene.pitch, 0)
+    expect(det.fit).toBeGreaterThan(0.9)
+    expect(padError(scene, det.ladder)).toBeLessThan(0.15 * scene.w)
+  })
+
+  it('still finds it under a strongly tinted light', () => {
+    // Paper and plastic both come out purple, as in the second session's box.
+    const scene = paperScene({ lightTop: [0.62, 0.36, 0.97], lightBottom: [0.55, 0.31, 0.87] })
+    const det = detect(scene)!
+    expect(det.fit).toBeGreaterThan(0.9)
+    expect(padError(scene, det.ladder)).toBeLessThan(0.15 * scene.w)
+  })
+
+  it("doesn't take the strip's end, on a darker floor below the paper, for a pad", () => {
+    // The paper stops just below pad 16, so the handle's tip lies on cardboard.
+    const scene = paperScene({ paperBottom: 500 + 15 * 39 + 1.5 * 26 })
+    const det = detect(scene)!
+    expect(padError(scene, det.ladder)).toBeLessThan(0.15 * scene.w)
+  })
+
+  it('works when the strip fills more of the photo', () => {
+    const scene = paperScene({ width: 900, height: 1800, w: 34, x0: 420, slope: -0.03, y1: 380 })
+    const det = detect(scene)!
+    expect(det.fit).toBeGreaterThan(0.9)
+    expect(padError(scene, det.ladder)).toBeLessThan(0.15 * scene.w)
+  })
+
+  it('returns null on paper when no pad is colored', () => {
+    const scene = paperScene({ pads: DEFAULT_PADS.map(() => [0.9, 0.9, 0.9]) })
     expect(detect(scene)).toBeNull()
   })
 })

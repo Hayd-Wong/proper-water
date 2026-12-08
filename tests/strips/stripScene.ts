@@ -1,4 +1,8 @@
-/** A synthetic strip photo with a known answer, laid out like the first test session's photos. */
+/**
+ * A synthetic strip photo with a known answer, laid out like the first test session's photos (a
+ * strip on a black holder under a rubber band), or with `onPaper` like the second session's (a
+ * strip lying on lined paper).
+ */
 
 import type { PixelRegion } from '../../src/calibration/sample'
 import { encode, type Vec3 } from '../../src/color/spaces'
@@ -30,6 +34,14 @@ export interface StripSceneOptions {
   noShadow?: number[]
   /** A bright, plain streak across the holder (a glossy reflection): x = x0 + slope · y, this wide. */
   streak?: { x0: number; slope: number; width: number }
+  /**
+   * The second session's setup: no holder or band, the strip lying on white paper ruled with thin
+   * blue lines every `lineEvery` px, its glossy plastic brighter than the paper, a shadow along its
+   * right edge and none under the pads. Below `paperBottom` (y) is a darker cardboard floor.
+   */
+  onPaper?: boolean
+  paperBottom?: number
+  lineEvery?: number
 }
 
 export interface StripScene {
@@ -73,15 +85,20 @@ export function stripScene(o: StripSceneOptions = {}): StripScene {
   const slope = o.slope ?? 0.04
   const y1 = o.y1 ?? 420
   const pads = o.pads ?? DEFAULT_PADS
-  const plastic = o.plastic ?? [0.92, 0.92, 0.92]
+  const onPaper = o.onPaper ?? false
+  const plastic = o.plastic ?? (onPaper ? [1, 1, 1] : [0.92, 0.92, 0.92])
   const lightTop = o.lightTop ?? [0.95, 0.95, 0.95]
   const lightBottom = o.lightBottom ?? [0.85, 0.85, 0.85]
   const centers = pads.map((_, k) => ({ y: y1 + k * pitch, x: x0 + slope * (y1 + k * pitch) }))
-  const tipY = y1 - w / 2
+  const tipY = onPaper ? y1 - 0.8 * w : y1 - w / 2
   const bandTop = centers[15].y + 0.6 * w
   const bandBottom = bandTop + 0.7 * w
-  const endY = bandBottom + 1.5 * w
-  const holder = { x0: x0 + slope * 900 - 4.5 * w, x1: x0 + slope * 900 + 4.5 * w, y0: tipY - 2 * w, y1: endY + 2 * w }
+  const endY = onPaper ? centers[15].y + 3 * w : bandBottom + 1.5 * w
+  const holder = onPaper
+    ? { x0: 0, x1: 0, y0: 0, y1: 0 }
+    : { x0: x0 + slope * 900 - 4.5 * w, x1: x0 + slope * 900 + 4.5 * w, y0: tipY - 2 * w, y1: endY + 2 * w }
+  const paperBottom = o.paperBottom ?? H
+  const lineEvery = o.lineEvery ?? Math.round(1.8 * w)
   const data = new Uint8ClampedArray(W * H * 4)
   const shadowless = new Set(o.noShadow ?? [])
   for (let y = 0; y < H; y++) {
@@ -92,6 +109,8 @@ export function stripScene(o: StripSceneOptions = {}): StripScene {
       const px = x + 0.5
       const py = y + 0.5
       let refl: Vec3 = [0.55, 0.4, 0.25] // cardboard
+      if (onPaper && py < paperBottom) refl = px % lineEvery < 2 ? [0.45, 0.55, 0.85] : [0.8, 0.8, 0.8] // ruled paper
+      if (onPaper && py >= tipY && py < endY && px - ax >= w / 2 && px - ax < w / 2 + 2) refl = refl.map((c) => 0.35 * c) as Vec3 // edge shadow
       const inHolder = px >= holder.x0 && px < holder.x1 && py >= holder.y0 && py < holder.y1
       if (inHolder) {
         // Black, with a glossy reflection over its top part (as bright as the strip, as in the real photos).
@@ -105,7 +124,7 @@ export function stripScene(o: StripSceneOptions = {}): StripScene {
         if (k >= 0 && k < 16) {
           const dy = py - centers[k].y
           if (Math.abs(dy) < w / 2) refl = pads[k]
-          else if (dy >= w / 2 && dy < w / 2 + 3 && !shadowless.has(k)) refl = [0.25, 0.25, 0.25] // shadow line
+          else if (!onPaper && dy >= w / 2 && dy < w / 2 + 3 && !shadowless.has(k)) refl = [0.25, 0.25, 0.25] // shadow line
         }
       } else if (o.paperOffset && Math.abs(px - (ax + o.paperOffset)) < (o.paperWidth ?? 40) / 2 && py >= tipY - w && py < endY) {
         refl = [0.97, 0.97, 0.97]

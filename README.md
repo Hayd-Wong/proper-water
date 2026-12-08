@@ -22,7 +22,8 @@ the Results tab.
 
 **Each session:**
 
-1. Put each strip in the holder with a white paper strip beside it, full length. Lock the
+1. Put each strip in the holder with a white paper strip beside it, full length, or lay it flat
+   on plain white paper (lined paper is fine), tip (Total Hardness) at the top. Lock the
    exposure about a stop lower: on an iPhone, press and hold on the strip until AE/AF Lock
    shows, then drag the sun down.
 2. Dip a strip, wait the kit's reading time, and take two photos of it. Repeat for each strip.
@@ -95,6 +96,13 @@ How it finds the pads: the strip is a bright line with darker holder on both sid
 every pad has a dark shadow line under its lower edge, one every 1.44 strip widths. The app fits
 evenly spaced lines to those shadows (so a missing or extra one doesn't matter) and counts 16
 pads up from the rubber band.
+
+On white paper there's no holder, band or shadow lines, so if that finds no strip (or a poor
+fit), the app looks for one lying on paper instead: the colored pads stand out from the paper on
+both sides (thin printed lines don't count), and along them the wet plastic between pads is the
+brightest thing. It fits evenly spaced bright gaps, takes the 16 positions that stand out most,
+pad 1 at the top, and centers the row on the plastic at each gap. A tinted light doesn't stop it,
+and it allows for a slightly bent strip.
 
 ## Reading values
 
